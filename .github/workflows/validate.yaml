@@ -31,5 +31,7 @@ jobs:
         with:
           python-version: "3.14"
       - run: pip install pytest-homeassistant-custom-component
+      - name: Install the frontend package that matches the installed Home Assistant
+        run: pip install $(python -c "import json,os,homeassistant.components.frontend as f; print(' '.join(json.load(open(os.path.join(os.path.dirname(f.__file__),'manifest.json')))['requirements']))")
       - run: node tests/core.test.mjs
       - run: python -m pytest -q
