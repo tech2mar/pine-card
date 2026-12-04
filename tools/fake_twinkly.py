@@ -1,0 +1,76 @@
+"""Fake Twinkly tree (standard library only) for tests: python3 tools/fake_twinkly.py [port]"""
+import base64, json, os, sys, uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+STATE = {"legacy": False, "legacy_movie": None, "legacy_cfg": None, "avail": 3000, "token": None, "movies": [], "mode": "movie", "current": None, "next": 1, "pending": None, "frames": {}, "log": []}
+LEDS = 400
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def _send(self, obj, code=200):
+        b = json.dumps(obj).encode(); self.send_response(code)
+        self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+    def _auth(self):
+        if STATE["token"] and self.headers.get("X-Auth-Token") == STATE["token"]: return True
+        self._send({"code": 1001}, 401); return False
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length", 0)); return self.rfile.read(n) if n else b""
+
+    def do_GET(self):
+        p = self.path.split("/xled/v1", 1)[-1]; STATE["log"].append(("GET", p))
+        if p == "/gestalt":
+            g = {"product_code": "TWS400STP", "device_name": "Christmas tree", "number_of_led": LEDS, "mac": "aa:bb", "code": 1000}
+            if not STATE["legacy"]: g["max_movies"] = 55
+            return self._send(g)
+        if not self._auth(): return
+        if p == "/led/layout/full": return self._send({"source": "2d", "synthesized": True, "coordinates": [{"x": i / LEDS, "y": 0, "z": 0} for i in range(LEDS)], "code": 1000})
+        if STATE["legacy"] and p.startswith("/movies"): return self._send({"code": 1104}, 404)
+        if p == "/movies": return self._send({"movies": STATE["movies"], "available_frames": STATE["avail"], "code": 1000})
+        self._send({"code": 1000})
+
+    def do_DELETE(self):
+        p = self.path.split("/xled/v1", 1)[-1]; STATE["log"].append(("DELETE", p))
+        if not self._auth(): return
+        mid = int(p.rsplit("/", 1)[-1]); STATE["frames"].pop(mid, None); STATE["movies"] = [m for m in STATE["movies"] if m["id"] != mid]; self._send({"code": 1000})
+
+    def do_POST(self):
+        p = self.path.split("/xled/v1", 1)[-1]; raw = self._body(); STATE["log"].append(("POST", p))
+        if p == "/login":
+            STATE["token"] = base64.b64encode(os.urandom(8)).decode()
+            return self._send({"authentication_token": STATE["token"], "challenge-response": "x", "code": 1000})
+        if p.startswith("/__") and p != "/__state": pass
+        elif not self._auth(): return
+        if p == "/verify": return self._send({"code": 1000})
+        j = json.loads(raw) if raw and p not in ("/movies/full", "/led/movie/full") else {}
+        if STATE["legacy"] and p.startswith("/movies"): return self._send({"code": 1104}, 404)
+        if p == "/led/movie/config": STATE["legacy_cfg"] = j; return self._send({"code": 1000})
+        if p == "/led/movie/full":
+            c = STATE["legacy_cfg"]
+            if not c or len(raw) != c["leds_number"] * c["frames_number"] * 3: return self._send({"code": 1103}, 400)
+            STATE["legacy_movie"] = len(raw); return self._send({"code": 1000})
+        if p == "/movies/new":
+            m = {"id": STATE["next"], "name": j["name"], "unique_id": j["unique_id"], "descriptor_type": "rgb_raw", "frames_number": j["frames_number"], "leds_per_frame": j["leds_per_frame"], "fps": j["fps"]}
+            STATE["next"] += 1; STATE["movies"].append(m); STATE["pending"] = m
+            return self._send({"id": m["id"], "code": 1000})
+        if p == "/movies/full":
+            m = STATE["pending"]; need = m["frames_number"] * m["leds_per_frame"] * 3
+            if len(raw) != need: return self._send({"code": 1103}, 400)
+            STATE["frames"][m["id"]] = raw; return self._send({"code": 1000, "frames_number": m["frames_number"]})
+        if p == "/movies/current": STATE["current"] = j.get("id"); return self._send({"code": 1000})
+        if p == "/led/mode": STATE["mode"] = j["mode"]; return self._send({"code": 1000})
+        if p == "/__set": STATE.update(j); return self._send({"code": 1000})
+        if p == "/__expire": STATE["token"] = None; return self._send({"code": 1000})
+        if p == "/__fill":
+            for _ in range(j["n"]):
+                STATE["movies"].append({"id": STATE["next"], "name": f"F{STATE['next']}", "unique_id": str(uuid.uuid4()).upper()}); STATE["next"] += 1
+            return self._send({"code": 1000})
+        if p == "/__state": return self._send({k: v for k, v in STATE.items() if k != "frames"} | {"frame_sizes": {k: len(v) for k, v in STATE["frames"].items()}})
+        self._send({"code": 1000})
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1]) if len(sys.argv) > 1 else 8766), H).serve_forever()

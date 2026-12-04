@@ -1,0 +1,48 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Pine Card",
+        "description": "IP address of the tree (a fixed address in your router is recommended).",
+        "data": {
+          "host": "IP address"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "The tree does not answer.",
+      "wled_not_yet": "This is a WLED device. WLED is not supported yet (planned)."
+    },
+    "abort": {
+      "already_configured": "This tree is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Tree shape",
+        "description": "Only for trees without a layout measured in the Twinkly app: how the LEDs wind around the tree.",
+        "data": {
+          "turns": "Turns (spiral)",
+          "bottom_first": "String starts at the bottom"
+        }
+      }
+    }
+  },
+  "services": {
+    "play_look": {
+      "name": "Play look",
+      "description": "Plays a saved look on the tree (for automations).",
+      "fields": {
+        "entry_id": {
+          "name": "Tree",
+          "description": "Config entry ID of the tree"
+        },
+        "look_id": {
+          "name": "Look",
+          "description": "ID of the saved look"
+        }
+      }
+    }
+  }
+}

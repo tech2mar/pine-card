@@ -1,0 +1,6 @@
+play_look:
+  name: Play look
+  description: Plays a saved look on the tree (for automations).
+  fields:
+    entry_id: {name: Tree, description: Config entry ID of the tree, required: true, selector: {text: {}}}
+    look_id: {name: Look, description: ID of the saved look, required: true, selector: {text: {}}}

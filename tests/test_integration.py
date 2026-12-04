@@ -1,0 +1,247 @@
+"""Integration tests with the Home Assistant test harness. The tree is replaced by FakeClient (network logic: tests/test_client.py)."""
+import asyncio
+import base64
+from unittest.mock import patch
+
+import pytest
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.pine_card.client import TwinklyError
+from custom_components.pine_card.const import DOMAIN
+
+N = 400
+
+
+class FakeClient:
+    instances = []
+
+    def __init__(self, host, session):
+        self.host, self.movies_, self.cur, self.next, self.mode, self.fail = host, [], None, 1, "off", False
+        self.avail = 3000
+        self.lock = asyncio.Lock()
+        self.multi = True
+        FakeClient.instances.append(self)
+
+    def _chk(self):
+        if self.fail:
+            raise TwinklyError("tree is off")
+
+    async def is_wled(self):
+        return getattr(self, "wled", False)
+
+    async def gestalt(self):
+        self._chk()
+        return {"device_name": "Tree", "number_of_led": N, "mac": f"mac-{self.host}", "product_code": "TWS400STP"}
+
+    async def layout(self):
+        self._chk()
+        return {"source": "2d", "synthesized": True, "coordinates": [{"x": i / N, "y": 0, "z": 0} for i in range(N)]}
+
+    async def movies(self):
+        self._chk()
+        return {"movies": list(self.movies_), "available_frames": self.avail}
+
+    async def delete_movie(self, mid):
+        self.movies_ = [m for m in self.movies_ if m["id"] != mid]
+
+    async def set_mode(self, mode):
+        self.mode = mode
+
+    async def play_movie(self, mid, uid=None):
+        self.cur = mid
+        self.mode = "movie"
+
+    async def upload_movie(self, name, frames, leds, fn, fps):
+        self._chk()
+        if len(frames) != leds * fn * 3:
+            raise TwinklyError("Movie size does not match LED count × frames")
+        self.movies_ = [m for m in self.movies_ if m["name"] != name]
+        if len(self.movies_) >= 55:
+            raise TwinklyError("The tree has no free movie slot left")
+        if self.avail < fn:
+            raise TwinklyError("Not enough memory on the tree")
+        m = {"id": self.next, "name": name, "unique_id": f"U{self.next}"}
+        self.next += 1
+        self.movies_.append(m)
+        return {"id": m["id"], "unique_id": m["unique_id"]}
+
+
+def frames(n=N, k=2):
+    return base64.b64encode(bytes([1, 2, 3]) * n * k).decode()
+
+
+@pytest.fixture
+async def setup(hass, hass_ws_client):
+    FakeClient.instances.clear()
+    with patch("custom_components.pine_card.TwinklyClient", FakeClient), patch("custom_components.pine_card.config_flow.TwinklyClient", FakeClient):
+        entry = MockConfigEntry(domain=DOMAIN, data={"host": "1.2.3.4", "leds": N, "product": "TWS400STP"}, unique_id="mac-1.2.3.4", title="Tree")
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        ws = await hass_ws_client(hass)
+        yield entry, ws, FakeClient.instances[-1]
+
+
+async def call(ws, type_, **kw):
+    await ws.send_json({"id": call.n, "type": f"pine_card/{type_}", **kw})
+    call.n += 1
+    return await ws.receive_json()
+call.n = 1
+
+
+async def test_info(setup):
+    entry, ws, _ = setup
+    r = await call(ws, "info")
+    e = r["result"]["entries"][0]
+    assert e["leds"] == N and len(e["layout"]["coordinates"]) == N and e["looks"] == [] and e["turns"] == 9 and e["bottom_first"] is True
+
+
+async def test_info_tree_offline(setup):
+    entry, ws, fake = setup
+    fake.fail = True
+    e = (await call(ws, "info"))["result"]["entries"][0]
+    assert e["layout"] is None and "off" in e["error"]
+
+
+async def test_look_lifecycle(setup, hass):
+    entry, ws, fake = setup
+    a = (await call(ws, "look_save", entry_id=entry.entry_id, look={"name": "Alpha", "data": {"x": 1}}))["result"]
+    assert a["id"] and a["name"] == "Alpha"
+    assert (await call(ws, "look_save", entry_id=entry.entry_id, look={"name": "alpha", "data": {}}))["error"]["code"] == "duplicate_name"
+    assert (await call(ws, "look_save", entry_id=entry.entry_id, look={"name": "  ", "data": {}}))["error"]["code"] == "invalid_name"
+    assert (await call(ws, "look_save", entry_id=entry.entry_id, look={"name": "x" * 25, "data": {}}))["error"]["code"] == "invalid_name"
+    assert "never" in (await call(ws, "look_play", entry_id=entry.entry_id, look_id=a["id"]))["error"]["message"]
+
+    r = await call(ws, "apply", entry_id=entry.entry_id, name="Alpha", frames=frames(), leds=N, frames_number=2, fps=1.0, look_id=a["id"])
+    assert r["success"] and [m["name"] for m in fake.movies_] == ["Pine Alpha"] and fake.mode == "movie"
+    assert (await call(ws, "look_play", entry_id=entry.entry_id, look_id=a["id"]))["success"]
+
+    # Rename -> the old movie disappears on the next upload
+    b = (await call(ws, "look_save", entry_id=entry.entry_id, look={"id": a["id"], "name": "Beta", "data": {}}))["result"]
+    assert b["movie_id"] == r["result"]["id"]
+    await call(ws, "apply", entry_id=entry.entry_id, name="Beta", frames=frames(), leds=N, frames_number=2, fps=1.0, look_id=a["id"])
+    assert [m["name"] for m in fake.movies_] == ["Pine Beta"]
+
+    # Movie deleted on the tree by hand -> clear message
+    fake.movies_.clear()
+    assert "again" in (await call(ws, "look_play", entry_id=entry.entry_id, look_id=a["id"]))["error"]["message"]
+
+    # Service for automations
+    await call(ws, "apply", entry_id=entry.entry_id, name="Beta", frames=frames(), leds=N, frames_number=2, fps=1.0, look_id=a["id"])
+    fake.cur = None
+    await hass.services.async_call(DOMAIN, "play_look", {"entry_id": entry.entry_id, "look_id": a["id"]}, blocking=True)
+    assert fake.cur is not None
+
+    # Deleting removes the movie from the tree
+    assert (await call(ws, "look_delete", entry_id=entry.entry_id, look_id=a["id"]))["success"]
+    assert fake.movies_ == [] and (await call(ws, "info"))["result"]["entries"][0]["looks"] == []
+
+
+@pytest.mark.parametrize("kw,text", [
+    ({"frames": frames(399)}, "Movie size"),
+    ({"frames": "@@@@"}, None),
+    ({"entry_id": "nope"}, "not set up"),
+])
+async def test_apply_errors(setup, kw, text):
+    entry, ws, _ = setup
+    args = dict(entry_id=entry.entry_id, name="X", frames=frames(), leds=N, frames_number=2, fps=1.0) | kw
+    r = await call(ws, "apply", **args)
+    assert not r["success"]
+    if text:
+        assert text in r["error"]["message"]
+
+
+async def test_apply_storage_and_slots(setup):
+    entry, ws, fake = setup
+    fake.avail = 1
+    assert "memory" in (await call(ws, "apply", entry_id=entry.entry_id, name="G", frames=frames(), leds=N, frames_number=2, fps=1.0))["error"]["message"]
+    fake.avail = 3000
+    fake.movies_ = [{"id": 100 + i, "name": f"F{i}", "unique_id": f"x{i}"} for i in range(55)]
+    assert "slot" in (await call(ws, "apply", entry_id=entry.entry_id, name="V", frames=frames(), leds=N, frames_number=2, fps=1.0))["error"]["message"]
+
+
+async def test_tree_offline_on_apply(setup):
+    entry, ws, fake = setup
+    fake.fail = True
+    r = await call(ws, "apply", entry_id=entry.entry_id, name="X", frames=frames(), leds=N, frames_number=2, fps=1.0)
+    assert not r["success"]
+
+
+async def test_non_admin_rejected(hass, hass_ws_client, hass_admin_user, hass_read_only_access_token):
+    await async_setup_component(hass, DOMAIN, {})
+    ws = await hass_ws_client(hass, hass_read_only_access_token)
+    r = await call(ws, "info")
+    assert not r["success"] and r["error"]["code"] == "unauthorized"
+
+
+async def test_config_flow(hass):
+    FakeClient.instances.clear()
+    with patch("custom_components.pine_card.TwinklyClient", FakeClient), patch("custom_components.pine_card.config_flow.TwinklyClient", FakeClient):
+        r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        assert r["type"] == "form"
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {"host": " 9.9.9.9 "})
+        assert r["type"] == "create_entry" and r["data"]["host"] == "9.9.9.9" and r["data"]["leds"] == N and r["title"] == "Tree"
+        r2 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        r2 = await hass.config_entries.flow.async_configure(r2["flow_id"], {"host": "9.9.9.9"})
+        assert r2["type"] == "abort" and r2["reason"] == "already_configured"
+
+
+async def test_config_flow_unreachable(hass):
+    class Down(FakeClient):
+        async def gestalt(self):
+            raise TwinklyError("gone")
+    with patch("custom_components.pine_card.config_flow.TwinklyClient", Down):
+        r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {"host": "9.9.9.9"})
+        assert r["type"] == "form" and r["errors"] == {"base": "cannot_connect"}
+
+
+async def test_options_reach_card(setup, hass):
+    entry, ws, _ = setup
+    r = await hass.config_entries.options.async_init(entry.entry_id)
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"turns": 12.5, "bottom_first": False})
+    assert r["type"] == "create_entry"
+    await hass.async_block_till_done()
+    e = (await call(ws, "info"))["result"]["entries"][0]
+    assert e["turns"] == 12.5 and e["bottom_first"] is False
+
+
+async def test_unload(setup, hass):
+    entry, ws, _ = setup
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert "unique" not in hass.data[DOMAIN]["clients"] and entry.entry_id not in hass.data[DOMAIN]["clients"]
+
+
+async def test_config_flow_wled_gets_clear_message(hass):
+    class W(FakeClient):
+        wled = True
+        async def gestalt(self):
+            raise TwinklyError("not a Twinkly")
+    with patch("custom_components.pine_card.config_flow.TwinklyClient", W):
+        r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {"host": "5.5.5.5"})
+        assert r["errors"] == {"base": "wled_not_yet"}
+
+
+async def test_setup_retries_when_tree_is_off(hass):
+    class Down(FakeClient):
+        async def gestalt(self):
+            raise TwinklyError("off")
+    with patch("custom_components.pine_card.TwinklyClient", Down):
+        entry = MockConfigEntry(domain=DOMAIN, data={"host": "1.1.1.1", "leds": N}, unique_id="x")
+        entry.add_to_hass(hass)
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        from homeassistant.config_entries import ConfigEntryState
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_legacy_model_reports_single_movie(setup):
+    entry, ws, fake = setup
+    fake.multi = False
+    # in this test FakeClient is the same object as in the entry
+    e = (await call(ws, "info"))["result"]["entries"][0]
+    assert e["multi"] is False
+    a = (await call(ws, "look_save", entry_id=entry.entry_id, look={"name": "Alt", "data": {}}))["result"]
+    r = await call(ws, "look_play", entry_id=entry.entry_id, look_id=a["id"])
+    assert "only one movie" in r["error"]["message"]

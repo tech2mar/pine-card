@@ -1,0 +1,366 @@
+import { makeT, FX, GLOBAL_FX, FRAMES, FPS, buildLayout, newLook, ledRGB, renderMovie, isStatic, toBase64, project, pick } from "./pine-core.js";
+
+const SWATCHES = ["#ff3b30", "#ff9500", "#ffcc00", "#ffd9a0", "#34c759", "#00c7be", "#32ade6", "#5856d6", "#af52de", "#ff2d92", "#ffffff", "#c8102e"];
+const ic = (mdi, fallback) => (customElements.get("ha-icon") ? `<ha-icon icon="${mdi}"></ha-icon>` : `<b style="font-weight:400">${fallback}</b>`);
+const hex2rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const rgb2hex = c => "#" + c.map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
+
+const CSS = `
+:host { display:block; --fc: 255,170,60; --fc-text: #1a1a1a; --feature-h: 42px; --feature-r: var(--feature-border-radius, 12px); }
+ha-card { padding:10px; overflow:hidden; border-radius:var(--ha-card-border-radius, 12px); overscroll-behavior:contain; -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; }
+input[type=text] { -webkit-user-select:text; user-select:text; }
+.wrap { display:flex; flex-direction:column; gap:10px; }
+/* Header like the tile card: icon in a circle, two lines of text */
+.top { display:flex; gap:10px; align-items:center; min-height:40px; }
+.ico { width:36px; height:36px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center;
+  background:rgba(var(--fc),0.2); color:rgb(var(--fc)); --mdc-icon-size:24px; font-size:20px; transition:background .3s,color .3s; }
+.info { flex:1; min-width:0; display:flex; flex-direction:column; }
+.title { font-size:14px; font-weight:500; line-height:20px; color:var(--primary-text-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sub { font-size:12px; line-height:16px; color:var(--secondary-text-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+select#entry { font:inherit; font-size:12px; border-radius:8px; padding:4px 6px; background:var(--card-background-color,#222); color:inherit; border:1px solid var(--divider-color,#444); }
+/* Drawing area */
+.cvwrap { position:relative; }
+canvas { width:100%; height:420px; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; border-radius:var(--feature-r); background:radial-gradient(ellipse at 50% 30%, #1d2230, #0b0d12 75%); cursor:crosshair; display:block; }
+.selinfo { display:none; }
+/* Feature bars (like tile features): 42 px, rounded, tinted background */
+.feature { height:var(--feature-h); border-radius:var(--feature-r); background:rgba(var(--fc),0.14); display:flex; align-items:center; gap:4px; padding:4px; box-sizing:border-box; transition:background .3s; }
+.opt { flex:1; height:100%; min-width:0; border:0; border-radius:calc(var(--feature-r) - 4px); background:transparent; color:var(--primary-text-color);
+  font:inherit; font-size:13px; font-weight:500; display:flex; align-items:center; justify-content:center; gap:6px; cursor:pointer; padding:0 6px; white-space:nowrap; overflow:hidden; --mdc-icon-size:18px; transition:background .2s,color .2s; }
+.opt span { overflow:hidden; text-overflow:ellipsis; }
+.opt.on { background:rgb(var(--fc)); color:var(--fc-text); }
+.opt:not(.on):hover { background:rgba(var(--fc),0.18); }
+.tools { flex:none; width:auto; height:36px; padding:3px; }
+.tools .opt { flex:none; width:38px; padding:0; }
+.row2 { display:flex; gap:8px; }
+.row2 > .feature { flex:1; }
+.sp { flex:none; width:148px; }
+/* Colors */
+.sws { overflow-x:auto; justify-content:flex-start; gap:6px; scrollbar-width:none; padding:5px 6px; }
+.sws::-webkit-scrollbar { display:none; }
+.sw { width:30px; height:30px; flex:none; padding:0; border-radius:50%; border:2px solid rgba(255,255,255,0.0); cursor:pointer; box-shadow:inset 0 0 0 1px rgba(0,0,0,.25); }
+.sw.on { border-color:var(--card-background-color,#1c1c1c); box-shadow:0 0 0 2px rgb(var(--fc)); }
+input[type=color] { width:30px; height:30px; flex:none; padding:0; border:0; border-radius:50%; background:none; cursor:pointer; }
+input[type=color]::-webkit-color-swatch-wrapper { padding:0; } input[type=color]::-webkit-color-swatch { border:0; border-radius:50%; }
+/* Tile-style sliders */
+.slider { padding:0; position:relative; overflow:hidden; }
+.slider input { -webkit-appearance:none; appearance:none; width:100%; height:100%; margin:0; background:transparent; cursor:pointer; }
+.slider .fill { position:absolute; left:0; top:0; bottom:0; width:var(--p,0%); background:rgba(var(--fc),0.55); pointer-events:none; border-radius:var(--feature-r) 0 0 var(--feature-r); }
+.slider .lbl { position:absolute; left:14px; top:0; bottom:0; display:flex; align-items:center; gap:6px; font-size:13px; font-weight:500; pointer-events:none; color:var(--primary-text-color); --mdc-icon-size:18px; }
+.slider input::-webkit-slider-thumb { -webkit-appearance:none; width:6px; height:24px; border-radius:3px; background:#fff; box-shadow:0 0 2px rgba(0,0,0,.5); }
+.slider input::-moz-range-thumb { width:6px; height:24px; border:0; border-radius:3px; background:#fff; }
+.rotbar { display:block; }
+/* Actions */
+.actions { display:flex; gap:8px; }
+.main { flex:1; height:var(--feature-h); border:0; border-radius:var(--feature-r); background:rgb(var(--fc)); color:var(--fc-text); font:inherit; font-size:14px; font-weight:600;
+  display:flex; align-items:center; justify-content:center; gap:8px; cursor:pointer; --mdc-icon-size:20px; transition:background .3s; }
+.main:disabled { opacity:.5; }
+.ibtn { width:var(--feature-h); height:var(--feature-h); flex:none; border:0; border-radius:var(--feature-r); background:rgba(var(--fc),0.14); color:var(--primary-text-color); cursor:pointer; display:flex; align-items:center; justify-content:center; --mdc-icon-size:20px; font-size:16px; padding:0; }
+.ibtn:hover { background:rgba(var(--fc),0.24); }
+/* Collapsible sections */
+details { border-radius:var(--feature-r); background:rgba(127,127,127,0.08); padding:0 10px; }
+details[open] { padding-bottom:10px; }
+summary { list-style:none; cursor:pointer; height:var(--feature-h); display:flex; align-items:center; gap:8px; font-size:14px; font-weight:500; --mdc-icon-size:20px; }
+summary::-webkit-details-marker { display:none; }
+summary::after { content:"›"; margin-left:auto; font-size:20px; transition:transform .2s; color:var(--secondary-text-color); }
+details[open] summary::after { transform:rotate(90deg); }
+details .feature + .feature, details .feature + .row, details .row + .looks { margin-top:8px; }
+.row { display:flex; gap:8px; align-items:center; }
+.chk { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--secondary-text-color); white-space:nowrap; }
+input[type=text] { flex:1; min-width:0; height:var(--feature-h); box-sizing:border-box; padding:0 12px; border-radius:var(--feature-r); border:0; background:rgba(127,127,127,0.12); color:var(--primary-text-color); font:inherit; }
+button#save { height:var(--feature-h); border:0; border-radius:var(--feature-r); padding:0 14px; background:rgb(var(--fc)); color:var(--fc-text); font:inherit; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px; --mdc-icon-size:18px; }
+.looks { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+.look { display:flex; align-items:center; gap:6px; height:var(--feature-h); padding:0 4px 0 12px; border-radius:var(--feature-r); background:rgba(127,127,127,0.12); }
+.look span { flex:1; font-size:14px; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.look button { width:34px; height:34px; border:0; border-radius:10px; background:transparent; color:var(--primary-text-color); cursor:pointer; --mdc-icon-size:18px; padding:0; display:flex; align-items:center; justify-content:center; }
+.look button:hover { background:rgba(127,127,127,0.18); }
+.status { font-size:12px; color:var(--secondary-text-color); min-height:16px; padding:0 2px; }
+.err { color:var(--error-color,#f44); }
+.hint { font-size:12px; color:var(--secondary-text-color); }
+`;
+
+class PineCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.s = { entries: [], idx: 0, tool: "select", brush: 0.09, rot: 0, sel: new Set(), color: [255, 170, 60], fx: "none", sp: 1, through: false, hist: [], status: "", err: false, k: 0, lookName: "", lookId: null, busy: false };
+    this._built = false;
+  }
+  setConfig(c) { this.config = c || {}; }
+  getCardSize() { return 12; }
+  set hass(h) {
+    this._hass = h;
+    if (!this._built) { this._built = true; this._build(); this._load(); }
+  }
+  disconnectedCallback() { this._stop = true; if (this._ro) this._ro.disconnect(); }
+  connectedCallback() { this._stop = false; if (this._built) { this._loop(); if (this._ro) this._ro.observe(this.shadowRoot.querySelector(".cvwrap")); } }
+
+  async _load() {
+    try {
+      const r = await this._hass.callWS({ type: "pine_card/info" });
+      this.s.entries = r.entries;
+      if (this.config.entry_id) this.s.idx = Math.max(0, r.entries.findIndex(e => e.entry_id === this.config.entry_id));
+      this._pick();
+    } catch (e) { this._say(this.t("unreachable", { e: e.message || e }), true); }
+  }
+  t(k, v) { return makeT(this._hass && this._hass.language)(k, v); }
+  get entry() { return this.s.entries[this.s.idx]; }
+  _pick() {
+    const e = this.entry;
+    if (!e) { this._onboarding(); return; }
+    if (e.error) this._say(e.error, true); else if (e.multi === false) this._say(this.t("legacy"));
+    this.layout = buildLayout(e);
+    this.look = newLook(e.leds || this.layout.pts.length, this.s.color);
+    this.s.sel = new Set(); this.s.hist = []; this.s.lookId = null; this.s.lookName = "";
+    this._render(); this._loop();
+  }
+  _onboarding() {
+    this.style.setProperty("--fc", "255,170,60"); this.style.setProperty("--fc-text", "#1a1a1a");
+    this.shadowRoot.innerHTML = `<style>${CSS}
+      .steps { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:6px; counter-reset:s; }
+      .steps li { counter-increment:s; display:flex; align-items:center; gap:10px; min-height:var(--feature-h); padding:0 12px; border-radius:var(--feature-r); background:rgba(var(--fc),0.12); font-size:14px; }
+      .steps li::before { content:counter(s); width:24px; height:24px; flex:none; border-radius:50%; background:rgb(var(--fc)); color:var(--fc-text); font-weight:600; font-size:13px; display:flex; align-items:center; justify-content:center; }
+      a.main { text-decoration:none; }</style>
+      <ha-card><div class="wrap">
+        <div class="top"><div class="ico">${ic("mdi:pine-tree", "🌲")}</div><div class="info"><span class="title">${this.t("ob_title")}</span><span class="sub">${this.t("ob_text")}</span></div></div>
+        <ol class="steps"><li>${this.t("ob_1")}</li><li>${this.t("ob_2")}</li><li>${this.t("ob_3")}</li></ol>
+        <a class="main" href="/config/integrations/dashboard/add?domain=pine_card">${ic("mdi:plus", "＋")}<span>${this.t("ob_btn")}</span></a>
+        <div class="hint">${this.t("ob_wled")}</div></div></ha-card>`;
+  }
+  _say(t, err = false) { this.s.status = t; this.s.err = err; const el = this.shadowRoot.querySelector(".status"); if (el) { el.textContent = t; el.className = "status" + (err ? " err" : ""); } }
+
+  _snap() { this.s.hist.push(JSON.stringify({ l: this.look })); if (this.s.hist.length > 40) this.s.hist.shift(); }
+  _undo() { const h = this.s.hist.pop(); if (h) { this.look = JSON.parse(h).l; this._ui(); } }
+
+  _applyToLeds(ids) {
+    for (const i of ids) { const l = this.look.leds[i]; l.c = this.s.color.slice(); l.fx = this.s.fx; l.sp = this.s.sp; }
+  }
+
+  _build() {
+    const root = this.shadowRoot;
+    root.innerHTML = `<style>${CSS}</style><ha-card><div class="wrap">
+      <div class="top"><div class="ico">${ic("mdi:pine-tree", "🌲")}</div>
+        <div class="info"><span class="title">${this.config.title || this.t("title")}</span><span class="sub" id="hint"></span></div>
+        <select id="entry" style="display:none"></select>
+        <div class="feature tools"><button class="opt" data-tool="select" title="${this.t("select")}">${ic("mdi:cursor-default-click-outline", "☝️")}</button><button class="opt" data-tool="paint" title="${this.t("paint")}">${ic("mdi:brush", "🖌")}</button></div></div>
+      <div class="cvwrap"><canvas id="cv"></canvas><span class="selinfo"></span></div>
+      <div class="feature slider rotbar" id="rotf"><div class="fill"></div><span class="lbl">${ic("mdi:rotate-3d-variant", "⟳")}${this.t("rotate")}</span><input type="range" id="rot" min="0" max="360" value="0" aria-label="${this.t("rotate")}"></div>
+      <div class="feature sws" id="sw"><input type="color" id="col" title="${this.t("color")}"></div>
+      <div class="feature" id="fx"></div>
+      <div class="feature" id="spseg"></div>
+      <div class="actions"><button class="main" id="apply">${ic("mdi:pine-tree", "✨")}<span>${this.t("apply")}</span></button>
+        <button class="ibtn" id="undo" title="Undo">${ic("mdi:undo", "↩︎")}</button><button class="ibtn" id="all" title="${this.t("all")}">${ic("mdi:select-all", "▣")}</button><button class="ibtn" id="none" title="${this.t("none")}">${ic("mdi:select-off", "□")}</button><button class="ibtn" id="inv" title="${this.t("invert")}">${ic("mdi:select-compare", "◩")}</button></div>
+      <div class="status"></div>
+      <details id="d_more"><summary>${ic("mdi:tune-variant", "⚙️")}${this.t("more")}</summary>
+        <div class="feature slider"><div class="fill" id="brushfill"></div><span class="lbl">${ic("mdi:brush-variant", "🖌")}${this.t("brush")}</span><input type="range" id="brush" min="2" max="30" value="9" aria-label="${this.t("brush")}"></div>
+        <div class="row" style="margin-top:8px"><label class="chk"><input type="checkbox" id="through"> ${this.t("through")}</label></div>
+        <div class="feature" id="gfx" style="margin-top:8px"></div>
+        <div class="feature slider" style="margin-top:8px"><div class="fill" id="gspfill"></div><span class="lbl">${ic("mdi:speedometer", "⏱")}${this.t("speed")}</span><input type="range" id="gsp" min="1" max="4" value="1" aria-label="${this.t("whole")} ${this.t("speed")}"></div></details>
+      <details id="d_looks"><summary id="looksumrow">${ic("mdi:palette-swatch-variant", "💾")}<span id="looksum">${this.t("looks")}</span></summary>
+        <div class="row"><input type="text" id="lname" placeholder="${this.t("lookname")}"><button id="save">${ic("mdi:content-save", "💾")}${this.t("save")}</button></div>
+        <div class="looks" id="looks"></div></details></div></ha-card>`;
+    const $ = s => root.querySelector(s);
+    this.cv = $("#cv"); this.ctx = this.cv.getContext("2d");
+    const sw = $("#sw");
+    SWATCHES.forEach(h => { const b = document.createElement("button"); b.className = "sw"; b.style.background = h; b.dataset.hex = h; sw.insertBefore(b, $("#col")); });
+    sw.onclick = e => { const h = e.target.closest(".sw")?.dataset.hex; if (h) this._setColor(hex2rgb(h)); };
+    $("#col").oninput = e => this._setColor(hex2rgb(e.target.value));
+    const fx = $("#fx"); FX.forEach(f => { const b = document.createElement("button"); b.className = "opt"; b.dataset.fx = f.id; b.innerHTML = `${ic(f.mdi, f.icon)}<span>${this.t("fx_" + f.id)}</span>`; fx.appendChild(b); });
+    fx.onclick = e => { const id = e.target.closest("[data-fx]")?.dataset.fx; if (id) this._setFx(id); };
+    const g = $("#gfx"); GLOBAL_FX.forEach(f => { const b = document.createElement("button"); b.className = "opt"; b.dataset.g = f.id; b.title = this.t("g_" + f.id); b.innerHTML = `${ic(f.mdi, f.icon)}<span>${this.t("g_" + f.id)}</span>`; g.appendChild(b); });
+    g.onclick = e => { const id = e.target.closest("[data-g]")?.dataset.g; if (id) { this._snap(); this.look.global.fx = id; this._ui(); } };
+    $("#gsp").oninput = e => { this.look.global.sp = +e.target.value; this._fills(); };
+    const spseg = $("#spseg"); [1, 2, 3, 4].forEach(n => { const b = document.createElement("button"); b.className = "opt"; b.dataset.sp = n; b.innerHTML = (n === 1 ? ic("mdi:speedometer-slow", "") : n === 4 ? ic("mdi:speedometer", "") : "") + "<span>×" + n + "</span>"; b.title = this.t("speed") + " " + n; spseg.appendChild(b); });
+    spseg.onclick = e => { const n = +(e.target.closest("[data-sp]")?.dataset.sp); if (!n) return; this.s.sp = n; if (this.s.tool === "select" && this.s.sel.size) { this._snap(); this._applyToLeds(this.s.sel); } this._ui(); };
+    root.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => { this.s.tool = b.dataset.tool; this._ui(); });
+    $("#all").onclick = () => { this.s.sel = new Set(this.look.leds.keys()); this._ui(); };
+    $("#none").onclick = () => { this.s.sel = new Set(); this._ui(); };
+    $("#inv").onclick = () => { const n = new Set(); this.look.leds.forEach((_, i) => { if (!this.s.sel.has(i)) n.add(i); }); this.s.sel = n; this._ui(); };
+    $("#undo").onclick = () => this._undo();
+    $("#brush").oninput = e => { this.s.brush = +e.target.value / 100; this._fills(); };
+    $("#through").onchange = e => { this.s.through = e.target.checked; };
+    $("#rot").oninput = e => { this._setRot(+e.target.value * Math.PI / 180); };
+    $("#apply").onclick = () => this._upload(null);
+    $("#save").onclick = () => this._save();
+    $("#lname").oninput = e => { this.s.lookName = e.target.value; };
+    $("#entry").onchange = e => { this.s.idx = +e.target.value; this._pick(); };
+    const cv = this.cv;
+    // Mouse/pen: pointer events. Fingers: own touch handling like a trackpad (see below).
+    cv.onpointerdown = e => { if (e.pointerType === "touch") return; cv.setPointerCapture(e.pointerId); this._drag = true; this._snap(); this._touch(e); };
+    cv.onpointermove = e => { if (e.pointerType === "touch") return; if (this._drag) this._touch(e); };
+    cv.onpointerup = cv.onpointercancel = e => { if (e.pointerType === "touch") return; this._drag = false; this._ui(true); };
+    // Fingers: EVERY touch event on the tree is captured (passive:false + preventDefault),
+    // so the page does not scroll or shift, no pull-to-refresh, no magnifier.
+    // 1 finger = paint/select, 2 fingers sideways = rotate the tree.
+    const mid = t => (t[0].clientX + t[1].clientX) / 2;
+    const opt = { passive: false };
+    cv.addEventListener("touchstart", e => {
+      e.preventDefault();
+      if (e.touches.length === 1) { this._two = null; this._drag = true; this._t0 = performance.now(); this._snap(); this._touch(e.touches[0]); }
+      else if (e.touches.length === 2) {
+        if (this._drag && performance.now() - this._t0 < 300) this._undo();     // second finger right after the first: drop the stroke that just started
+        this._drag = false; this._two = { x: mid(e.touches), rot: this.s.rot };
+      }
+    }, opt);
+    cv.addEventListener("touchmove", e => {
+      e.preventDefault();
+      if (this._two && e.touches.length >= 2) {
+        const w = cv.getBoundingClientRect().width || 1;
+        this._setRot(this._two.rot + (mid(e.touches) - this._two.x) / w * Math.PI * 1.6);
+      } else if (this._drag && e.touches.length === 1) this._touch(e.touches[0]);
+    }, opt);
+    const end = e => { e.preventDefault(); if (e.touches.length === 0) { this._drag = false; this._two = null; this._ui(true); } };
+    cv.addEventListener("touchend", end, opt); cv.addEventListener("touchcancel", end, opt);
+    // Fixed height in pixels: depends only on the width and the (fixed) screen height,
+    // not on the window height, which changes on phones whenever the address bar shows or hides.
+    this._ro = new ResizeObserver(() => this._size()); this._ro.observe(root.querySelector(".cvwrap")); this._size();
+  }
+
+  _size() {
+    const w = this.shadowRoot.querySelector(".cvwrap").clientWidth; if (!w || w === this._w) return;
+    this._w = w;
+    const scr = Math.max(window.screen?.height || 0, 500);
+    this.cv.style.height = Math.round(Math.min(w * 1.15, scr * 0.52)) + "px";
+  }
+  _setRot(r) {
+    const T = Math.PI * 2; this.s.rot = ((r % T) + T) % T;
+    const el = this.shadowRoot.querySelector("#rot"); if (el) el.value = Math.round(this.s.rot * 180 / Math.PI);
+    this._fills();
+  }
+  _setColor(c) { this.s.color = c; if (this.s.tool === "select" && this.s.sel.size) { this._snap(); this._applyToLeds(this.s.sel); } this._ui(); }
+  _setFx(id) { this.s.fx = id; if (this.s.tool === "select" && this.s.sel.size) { this._snap(); this._applyToLeds(this.s.sel); } this._ui(); }
+
+  _toBoard(e) {
+    const r = this.cv.getBoundingClientRect(), W = r.width, H = r.height;
+    return { sx: ((e.clientX - r.left) - W / 2) / (W * 0.45), sy: (H * 0.95 - (e.clientY - r.top)) / (H * 0.9) };
+  }
+  _touch(e) {
+    if (!this.layout) return;
+    const p = this._toBoard(e);
+    const hit = pick(this.layout.pts, this.s.rot, this.layout.hasZ, p.sx, p.sy, this.s.brush, !this.s.through);
+    if (this.s.tool === "paint") this._applyToLeds(hit);
+    else hit.forEach(i => this.s.sel.add(i));
+  }
+
+  _fills() {
+    const r = this.shadowRoot, pct = (el) => el ? ((el.value - el.min) / (el.max - el.min) * 100) + "%" : "0%";
+    const set = (fillSel, inp) => { const f = r.querySelector(fillSel); if (f) f.style.setProperty("--p", pct(r.querySelector(inp))); };
+    set("#rotf .fill", "#rot"); set("#brushfill", "#brush"); set("#gspfill", "#gsp");
+  }
+  _ui() {
+    const root = this.shadowRoot, s = this.s;
+    const [cr, cg, cb] = s.color, lum = (0.2126 * cr + 0.7152 * cg + 0.0722 * cb) / 255;
+    this.style.setProperty("--fc", `${cr | 0},${cg | 0},${cb | 0}`);
+    this.style.setProperty("--fc-text", lum > 0.6 ? "#1a1a1a" : "#ffffff");
+    this._fills();
+    root.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === s.tool));
+    root.querySelectorAll("[data-fx]").forEach(b => b.classList.toggle("on", b.dataset.fx === s.fx));
+    root.querySelectorAll("[data-g]").forEach(b => b.classList.toggle("on", b.dataset.g === this.look.global.fx));
+    root.querySelectorAll(".sw").forEach(b => b.classList.toggle("on", b.dataset.hex === rgb2hex(s.color)));
+    root.querySelector("#col").value = rgb2hex(s.color);
+    root.querySelectorAll("[data-sp]").forEach(b => b.classList.toggle("on", +b.dataset.sp === s.sp));
+    root.querySelector("#hint").textContent = [s.sel.size ? this.t("sel_n", { n: s.sel.size }) : null, this.t(s.tool === "paint" ? "paint" : "select"), this.t(this.layout && this.layout.real ? "layout_real" : "layout_spiral")].filter(Boolean).join(" · ");
+    root.querySelector("#rot").disabled = !(this.layout && this.layout.hasZ);
+    const sel = root.querySelector("#entry");
+    const ek = s.entries.map(e => e.entry_id).join() + "|" + s.idx;
+    if (ek !== this._ek) { this._ek = ek; sel.style.display = s.entries.length > 1 ? "" : "none";
+      sel.innerHTML = s.entries.map((e, i) => `<option value="${i}" ${i === s.idx ? "selected" : ""}>${e.title}</option>`).join(""); }
+    const lk = JSON.stringify(((this.entry && this.entry.looks) || []).map(l => [l.id, l.name])) + (this.entry && this.entry.multi);
+    if (lk !== this._lk) { this._lk = lk; this._renderLooks(); }
+    const n = ((this.entry && this.entry.looks) || []).length;
+    root.querySelector("#looksum").textContent = n ? this.t("looks_n", { n }) : this.t("looks");
+  }
+  _renderLooks() {
+    const box = this.shadowRoot.querySelector("#looks"), e = this.entry;
+    box.innerHTML = "";
+    ((e && e.looks) || []).forEach(l => {
+      const d = document.createElement("div"); d.className = "look";
+      d.innerHTML = `<span>${l.name}</span><button data-a="play" title="${this.t("play_tip")}">${ic("mdi:play", "▶")}</button><button data-a="edit" title="${this.t("edit_tip")}">${ic("mdi:pencil", "✎")}</button><button data-a="del" title="${this.t("del_tip")}">${ic("mdi:delete-outline", "✕")}</button>`;
+      d.onclick = async ev => {
+        const a = ev.target.closest("[data-a]")?.dataset.a; if (!a) return;
+        if (a === "edit") { this.look = JSON.parse(JSON.stringify(l.data)); this.s.lookId = l.id; this.s.lookName = l.name; this.shadowRoot.querySelector("#lname").value = l.name; this.s.sel = new Set(); this._ui(); }
+        if (a === "play" && e.multi === false) { this.look = JSON.parse(JSON.stringify(l.data)); this.s.lookName = l.name; await this._upload(l.id); return; }
+        if (a === "play") { try { await this._hass.callWS({ type: "pine_card/look_play", entry_id: e.entry_id, look_id: l.id }); this._say(this.t("playing", { n: l.name })); } catch (err) { this._say(err.message || String(err), true); } }
+        if (a === "del") { if (!confirm(this.t("del_q", { n: l.name }))) return; await this._hass.callWS({ type: "pine_card/look_delete", entry_id: e.entry_id, look_id: l.id }); e.looks = e.looks.filter(x => x.id !== l.id); this._ui(); }
+      };
+      box.appendChild(d);
+    });
+  }
+  _render() { this._ui(); }
+
+  async _upload(lookId) {
+    const e = this.entry; if (!e || this.s.busy) return;
+    this.s.busy = true; this._say(this.t("uploading"));
+    try {
+      const stat = isStatic(this.look), N = stat ? 2 : FRAMES;
+      const bytes = renderMovie(this.look, this.layout.pts, N);
+      const r = await this._hass.callWS({ type: "pine_card/apply", entry_id: e.entry_id, name: this.s.lookName || "Editor",
+        frames: toBase64(bytes), leds: this.look.n, frames_number: N, fps: stat ? 1 : FPS, ...(lookId ? { look_id: lookId } : {}) });
+      this._say(this.t("done"));
+      return r;
+    } catch (err) { this._say(err.message || String(err), true); }
+    finally { this.s.busy = false; }
+  }
+  async _save() {
+    const e = this.entry; if (!e) return;
+    const name = (this.s.lookName || "").trim();
+    if (!name) { this._say(this.t("need_name"), true); return; }
+    // Same name as the loaded look -> update; other name -> new look (never overwrite by accident)
+    const cur = (e.looks || []).find(x => x.id === this.s.lookId);
+    if (cur && cur.name.toLowerCase() !== name.toLowerCase()) this.s.lookId = null;
+    const same = (e.looks || []).find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (same) this.s.lookId = same.id;
+    const look = { name, data: JSON.parse(JSON.stringify(this.look)), ...(this.s.lookId ? { id: this.s.lookId } : {}) };
+    try {
+      const saved = await this._hass.callWS({ type: "pine_card/look_save", entry_id: e.entry_id, look });
+      this.s.lookId = saved.id;
+      await this._upload(saved.id);          // puts the movie on the tree so ▶ and automations can find it
+      const r = await this._hass.callWS({ type: "pine_card/info", entry_id: e.entry_id });
+      e.looks = r.entries[0].looks; this._ui();
+    } catch (err) { this._say(err.message || String(err), true); }
+  }
+
+  _loop() {
+    if (this._running) return; this._running = true; this._t0 = performance.now();
+    const tick = now => {
+      if (this._stop || !this.isConnected) { this._running = false; return; }
+      const k = Math.floor((now - this._t0) / (1000 / FPS)) % FRAMES;
+      this._draw(k);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  _draw(k) {
+    const cv = this.cv, ctx = this.ctx; if (!cv || !this.layout || !this.look) return;
+    const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect();
+    if (!r.width) return;
+    if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+    const W = cv.width, H = cv.height; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
+    // Tannen-Schatten
+    ctx.fillStyle = "rgba(255,255,255,0.035)"; ctx.beginPath();
+    ctx.moveTo(W / 2, H * 0.05); ctx.lineTo(W / 2 + W * 0.46, H * 0.95); ctx.lineTo(W / 2 - W * 0.46, H * 0.95); ctx.closePath(); ctx.fill();
+    const pts = this.layout.pts, hasZ = this.layout.hasZ, rot = this.s.rot, order = [];
+    for (let i = 0; i < pts.length; i++) { const p = project(pts[i], rot, hasZ); order.push([i, p]); }
+    order.sort((a, b) => a[1].depth - b[1].depth);
+    const base = Math.max(2.2 * dpr, W / 120);
+    ctx.globalCompositeOperation = "lighter";
+    for (const [i, p] of order) {
+      const c = ledRGB(this.look, pts, i, k), depthK = hasZ ? 0.55 + 0.45 * (p.depth * 0.5 + 0.5) : 1;
+      const x = W / 2 + p.sx * W * 0.45, y = H * 0.95 - p.sy * H * 0.9, rad = base * depthK;
+      const a = hasZ ? (p.depth < -0.05 ? 0.38 : 0.95) : 0.95;
+      ctx.fillStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${0.20 * a})`; ctx.beginPath(); ctx.arc(x, y, rad * 2.6, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`; ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.2832); ctx.fill();
+    }
+    ctx.globalCompositeOperation = "source-over";
+    ctx.lineWidth = 1.6 * dpr; ctx.strokeStyle = "#fff";
+    for (const [i, p] of order) {
+      if (!this.s.sel.has(i)) continue;
+      if (hasZ && p.depth < -0.05 && !this.s.through) continue;
+      const x = W / 2 + p.sx * W * 0.45, y = H * 0.95 - p.sy * H * 0.9;
+      ctx.beginPath(); ctx.arc(x, y, base * 1.9, 0, 6.2832); ctx.stroke();
+    }
+  }
+}
+customElements.define("pine-card", PineCard);
+window.customCards = window.customCards || [];
+window.customCards.push({ type: "pine-card", name: "Pine Card", description: "Jede LED des Baums einzeln gestalten" });

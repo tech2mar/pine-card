@@ -1,0 +1,126 @@
+"""Small async client for the local Twinkly API (xled)."""
+from __future__ import annotations
+
+import asyncio
+import base64
+import os
+import uuid
+from typing import Any
+
+import aiohttp
+
+
+class TwinklyError(Exception):
+    """Error while talking to the tree."""
+
+
+class TwinklyClient:
+    def __init__(self, host: str, session: aiohttp.ClientSession) -> None:
+        self.host = host
+        self._s = session
+        self._token: str | None = None
+        self._base = f"http://{host}/xled/v1"
+        self.lock = asyncio.Lock()
+        self.multi: bool | None = None   # True: device stores several movies (/movies); False: only one (older models)
+        self.info: dict = {}
+
+    async def _raw(self, method: str, path: str, *, json: Any = None, data: bytes | None = None,
+                   auth: bool = True, _retry: bool = True) -> Any:
+        headers = {}
+        if auth:
+            if not self._token:
+                await self.login()
+            headers["X-Auth-Token"] = self._token or ""
+        if data is not None:
+            headers["Content-Type"] = "application/octet-stream"
+        try:
+            async with self._s.request(method, self._base + path, json=json, data=data, headers=headers,
+                                       timeout=aiohttp.ClientTimeout(total=60)) as r:
+                if r.status == 401 and auth and _retry:
+                    self._token = None
+                    return await self._raw(method, path, json=json, data=data, auth=auth, _retry=False)
+                body = await r.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise TwinklyError(f"{self.host}: {err}") from err
+        if isinstance(body, dict) and body.get("code", 1000) != 1000:
+            raise TwinklyError(f"{path}: Code {body.get('code')}")
+        return body
+
+    async def login(self) -> None:
+        ch = base64.b64encode(os.urandom(32)).decode()
+        r = await self._raw("POST", "/login", json={"challenge": ch}, auth=False)
+        self._token = r["authentication_token"]
+        await self._raw("POST", "/verify", json={"challenge-response": r["challenge-response"]}, auth=True, _retry=False)
+
+    async def gestalt(self) -> dict:
+        info = await self._raw("GET", "/gestalt", auth=False)
+        self.info = info
+        self.multi = "max_movies" in info
+        return info
+
+    async def is_wled(self) -> bool:
+        """Detect WLED devices (not supported yet) so setup can show a clear message."""
+        try:
+            async with self._s.get(f"http://{self.host}/json/info", timeout=aiohttp.ClientTimeout(total=8)) as r:
+                j = await r.json(content_type=None)
+            return isinstance(j, dict) and "ver" in j and "leds" in j
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            return False
+
+    async def _ensure(self) -> None:
+        if self.multi is None:
+            await self.gestalt()
+
+    async def layout(self) -> dict:
+        return await self._raw("GET", "/led/layout/full")
+
+    async def movies(self) -> dict:
+        return await self._raw("GET", "/movies")
+
+    async def delete_movie(self, movie_id: int) -> None:
+        await self._raw("DELETE", f"/movies/{movie_id}")
+
+    async def set_mode(self, mode: str) -> None:
+        await self._raw("POST", "/led/mode", json={"mode": mode})
+
+    async def play_movie(self, movie_id: int, unique_id: str | None = None) -> None:
+        await self._ensure()
+        if not self.multi:
+            await self.set_mode("movie")
+            return
+        body: dict[str, Any] = {"id": movie_id}
+        if unique_id:
+            body["unique_id"] = unique_id
+        await self._raw("POST", "/movies/current", json=body)
+        await self.set_mode("movie")
+
+    async def upload_movie(self, name: str, frames: bytes, leds: int, frames_number: int, fps: float) -> dict:
+        """Upload an rgb_raw movie; movies with the same name are deleted first. Returns {id, unique_id}."""
+        if len(frames) != leds * frames_number * 3:
+            raise TwinklyError("Movie size does not match LED count × frames")
+        await self._ensure()
+        if not self.multi:
+            # Older models: exactly one movie (/led/movie/*) – experimental, not tested on real hardware
+            await self._raw("POST", "/led/movie/config", json={"frame_delay": max(1, round(1000 / fps)), "leds_number": leds, "frames_number": frames_number})
+            await self._raw("POST", "/led/movie/full", data=frames)
+            return {"id": 0, "unique_id": None}
+        listing = await self.movies()
+        for m in listing.get("movies", []):
+            if m.get("name") == name:
+                await self.delete_movie(m["id"])
+        listing = await self.movies()
+        if len(listing.get("movies", [])) >= 55:
+            raise TwinklyError("The tree has no free movie slot left (max. 55). Please delete old looks.")
+        if listing.get("available_frames", frames_number) < frames_number:
+            raise TwinklyError(f"Not enough memory on the tree: {listing.get('available_frames')} frames free, {frames_number} needed. Please delete old looks.")
+        uid = str(uuid.uuid4()).upper()
+        new = await self._raw("POST", "/movies/new", json={
+            "name": name, "unique_id": uid, "descriptor_type": "rgb_raw",
+            "leds_per_frame": leds, "frames_number": frames_number, "fps": fps})
+        await self._raw("POST", "/movies/full", data=frames)
+        movie_id = new.get("id")
+        if movie_id is None:
+            for m in (await self.movies()).get("movies", []):
+                if m.get("unique_id") == uid:
+                    movie_id = m["id"]
+        return {"id": movie_id, "unique_id": uid}

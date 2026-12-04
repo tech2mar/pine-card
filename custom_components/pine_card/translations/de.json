@@ -1,0 +1,48 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Pine Card",
+        "description": "IP-Adresse des Baums (feste Adresse im Router empfohlen).",
+        "data": {
+          "host": "IP-Adresse"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Der Baum antwortet nicht.",
+      "wled_not_yet": "Das ist ein WLED-Gerät. WLED wird noch nicht unterstützt (geplant)."
+    },
+    "abort": {
+      "already_configured": "Dieser Baum ist schon eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Baumform",
+        "description": "Nur für Bäume ohne eingemessenes Layout: Wie die LEDs um den Baum laufen.",
+        "data": {
+          "turns": "Windungen (Spirale)",
+          "bottom_first": "Strang beginnt unten"
+        }
+      }
+    }
+  },
+  "services": {
+    "play_look": {
+      "name": "Look abspielen",
+      "description": "Spielt einen gespeicherten Look auf dem Baum (für Automationen).",
+      "fields": {
+        "entry_id": {
+          "name": "Baum",
+          "description": "Eintrags-ID des Baums"
+        },
+        "look_id": {
+          "name": "Look",
+          "description": "ID des gespeicherten Looks"
+        }
+      }
+    }
+  }
+}

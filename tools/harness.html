@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<body style="margin:0;background:#111;max-width:480px">
+<script type="module">
+import "../custom_components/pine_card/www/pine-card.js";
+const calls = []; window.__calls = calls;
+const looks = [];
+const hass = { callWS: async m => { calls.push(m);
+  if (m.type === "pine_card/info") return { entries: [{ entry_id: "e1", title: "Christmas tree", host: "x", leds: 400, turns: 9, bottom_first: true,
+      layout: { synthesized: true, source: "2d", coordinates: [] }, looks }] };
+  if (m.type === "pine_card/look_save") { const l = { ...m.look, id: "L1" }; looks.splice(0, looks.length, l); return l; }
+  if (m.type === "pine_card/apply") return { id: 16, unique_id: "U" };
+  return true; } };
+const c = document.createElement("pine-card"); c.setConfig({ title: "Christmas tree" }); document.body.appendChild(c); c.hass = hass; window.card = c;
+</script>
