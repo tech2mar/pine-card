@@ -24,7 +24,7 @@ const overlap = g.rotTop < g.canvasBottom - 1;
 check("rotate slider does NOT cover the drawing area", !overlap, `overlap: slider from ${Math.round(g.rotTop)}, canvas to ${Math.round(g.canvasBottom)}`);
 // swipe along the bottom edge (y = 94 %) -> must select LEDs and not rotate
 const y = g.t + g.h * 0.94, x0 = g.l + g.w * 0.25, x1 = g.l + g.w * 0.75;
-await ev(`card.s.brush=0.12; card.s.rot=0; card.shadowRoot.querySelector('#rot').value=0`);
+await ev(`card.s.tool='select'; card._ui(); card.s.brush=0.12; card.s.rot=0; card.shadowRoot.querySelector('#rot').value=0`);
 await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y }] });
 for (let i = 1; i <= 8; i++) { await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + (x1 - x0) * i / 8, y }] }); await sleep(30); }
 await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(300);

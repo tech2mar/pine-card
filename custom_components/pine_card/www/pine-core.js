@@ -27,6 +27,9 @@ export const I18N = {
     ob_title: "Welcome to Pine Card", ob_text: "Set up your tree once, then come back to this card:",
     ob_1: "Give the tree a fixed IP address in your router.", ob_2: "Open the setup and enter that IP address.", ob_3: "Reload this page.",
     more: "Brush & whole tree", looks: "Looks", looks_n: "Looks ({n})", sel_n: "{n} selected",
+    band: "Band", fill: "Fill everything", segments: "Segments", layout_wall: "wall", layout_line: "line",
+    storage: "{used} of {max} slots used · {free} frames free", storage_one: "This model stores one animation",
+    memory: "Memory on the tree", mem_line: "{used} of {cap} frames used · {slots} of {max} slots", mem_need: "This look needs {n} frames ({kind})", kind_calm: "calm", kind_anim: "animated, 8 s", mem_full: "Not enough memory on the tree: {need} frames needed, {free} free. Delete looks below, or make the look calm (needs only 2 frames).", mem_big: "Biggest movies on the tree", mem_del_q: "Delete “{n}” from the tree?", mem_other: "Twinkly effect – manage it in the Twinkly app", device: "{product} · firmware {fw}",
     ob_btn: "Set up a tree", ob_wled: "WLED devices are not supported yet.",
   },
   de: {
@@ -43,6 +46,9 @@ export const I18N = {
     ob_title: "Willkommen bei Pine Card", ob_text: "Richte deinen Baum einmal ein und kehre dann zu dieser Karte zurück:",
     ob_1: "Gib dem Baum im Router eine feste IP-Adresse.", ob_2: "Öffne die Einrichtung und trage die IP-Adresse ein.", ob_3: "Lade diese Seite neu.",
     more: "Pinsel & ganzer Baum", looks: "Looks", looks_n: "Looks ({n})", sel_n: "{n} gewählt",
+    band: "Band", fill: "Alles füllen", segments: "Segmente", layout_wall: "Wand", layout_line: "Linie",
+    storage: "{used} von {max} Plätzen belegt · {free} Bilder frei", storage_one: "Dieses Modell speichert eine Animation",
+    memory: "Speicher auf dem Baum", mem_line: "{used} von {cap} Bildern belegt · {slots} von {max} Plätzen", mem_need: "Dieser Look braucht {n} Bilder ({kind})", kind_calm: "ruhig", kind_anim: "bewegt, 8 s", mem_full: "Zu wenig Speicher auf dem Baum: {need} Bilder nötig, {free} frei. Unten Looks löschen oder den Look ruhig machen (braucht nur 2 Bilder).", mem_big: "Größte Filme auf dem Baum", mem_del_q: "„{n}“ vom Baum löschen?", mem_other: "Twinkly-Effekt – in der Twinkly-App verwalten", device: "{product} · Firmware {fw}",
     ob_btn: "Baum einrichten", ob_wled: "WLED-Geräte werden noch nicht unterstützt.",
   },
 };
@@ -73,6 +79,31 @@ export function spiralLayout(n, turns = 9, bottomFirst = true) {
   return pts;
 }
 
+// Wall / curtain: rows of `cols` LEDs, optionally zig-zag (serpentine). Flat (z = 0).
+export function wallLayout(n, cols = 10, serpentine = true, bottomFirst = true) {
+  cols = Math.max(1, Math.round(cols)); const rows = Math.max(1, Math.ceil(n / cols)); const pts = [];
+  for (let i = 0; i < n; i++) {
+    const r = Math.floor(i / cols); let c = i % cols;
+    if (serpentine && r % 2) c = cols - 1 - c;
+    let y = rows > 1 ? r / (rows - 1) : 0.5; if (!bottomFirst) y = 1 - y;
+    pts.push({ x: cols > 1 ? (-1 + 2 * c / (cols - 1)) * 0.92 : 0, y, z: 0 });
+  }
+  return pts;
+}
+
+// Straight string, left to right.
+export function lineLayout(n) {
+  return Array.from({ length: n }, (_, i) => ({ x: n > 1 ? (-1 + 2 * i / (n - 1)) * 0.95 : 0, y: 0.5, z: 0 }));
+}
+
+// Horizontal segment (band) of an LED, 0 = bottom.
+export function bandOf(y, segments) { return Math.min(segments - 1, Math.max(0, Math.floor(y * segments))); }
+export function pickBand(pts, y, segments) {
+  const b = bandOf(y, segments), out = [];
+  for (let i = 0; i < pts.length; i++) if (bandOf(pts[i].y, segments) === b) out.push(i);
+  return out;
+}
+
 // Measured layout from the Twinkly app (x -1..1, y 0..1, maybe z) or a spiral approximation.
 export function buildLayout(info) {
   const lay = info.layout;
@@ -82,9 +113,11 @@ export function buildLayout(info) {
     const ys = c.map(p => p.y), lo = Math.min(...ys), hi = Math.max(...ys);
     const zs = c.map(p => p.z || 0);
     const hasZ = Math.max(...zs) - Math.min(...zs) > 0.05;
-    return { real: true, hasZ, pts: c.map(p => ({ x: p.x, y: hi > lo ? (p.y - lo) / (hi - lo) : 0.5, z: p.z || 0 })) };
+    return { real: true, hasZ, shape: hasZ ? "tree" : "flat", pts: c.map(p => ({ x: p.x, y: hi > lo ? (p.y - lo) / (hi - lo) : 0.5, z: p.z || 0 })) };
   }
-  return { real: false, hasZ: true, pts: spiralLayout(n, info.turns, info.bottom_first) };
+  if (info.shape === "wall") return { real: false, hasZ: false, shape: "wall", pts: wallLayout(n, info.columns, info.serpentine !== false, info.bottom_first !== false) };
+  if (info.shape === "line") return { real: false, hasZ: false, shape: "line", pts: lineLayout(n) };
+  return { real: false, hasZ: true, shape: "tree", pts: spiralLayout(n, info.turns, info.bottom_first) };
 }
 
 // A look: { n, leds:[{c:[r,g,b], fx, sp}], global:{fx, sp} }

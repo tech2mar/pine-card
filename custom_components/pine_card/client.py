@@ -67,6 +67,12 @@ class TwinklyClient:
         except (aiohttp.ClientError, TimeoutError, ValueError):
             return False
 
+    async def firmware(self) -> str | None:
+        try:
+            return (await self._raw("GET", "/fw/version", auth=False)).get("version")
+        except TwinklyError:
+            return None
+
     async def _ensure(self) -> None:
         if self.multi is None:
             await self.gestalt()

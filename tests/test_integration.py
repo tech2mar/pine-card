@@ -21,11 +21,15 @@ class FakeClient:
         self.avail = 3000
         self.lock = asyncio.Lock()
         self.multi = True
+        self.info = {"max_movies": 55, "movie_capacity": 3000, "product_code": "TWS400STP", "fw_family": "F", "led_profile": "RGB"}
         FakeClient.instances.append(self)
 
     def _chk(self):
         if self.fail:
             raise TwinklyError("tree is off")
+
+    async def firmware(self):
+        return "2.8.18"
 
     async def is_wled(self):
         return getattr(self, "wled", False)
@@ -61,7 +65,7 @@ class FakeClient:
             raise TwinklyError("The tree has no free movie slot left")
         if self.avail < fn:
             raise TwinklyError("Not enough memory on the tree")
-        m = {"id": self.next, "name": name, "unique_id": f"U{self.next}"}
+        m = {"id": self.next, "name": name, "unique_id": f"U{self.next}", "frames_number": fn}
         self.next += 1
         self.movies_.append(m)
         return {"id": m["id"], "unique_id": m["unique_id"]}
@@ -200,11 +204,11 @@ async def test_config_flow_unreachable(hass):
 async def test_options_reach_card(setup, hass):
     entry, ws, _ = setup
     r = await hass.config_entries.options.async_init(entry.entry_id)
-    r = await hass.config_entries.options.async_configure(r["flow_id"], {"turns": 12.5, "bottom_first": False})
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"shape": "wall", "turns": 12.5, "columns": 20, "serpentine": False, "bottom_first": False})
     assert r["type"] == "create_entry"
     await hass.async_block_till_done()
     e = (await call(ws, "info"))["result"]["entries"][0]
-    assert e["turns"] == 12.5 and e["bottom_first"] is False
+    assert e["turns"] == 12.5 and e["bottom_first"] is False and e["shape"] == "wall" and e["columns"] == 20 and e["serpentine"] is False
 
 
 async def test_unload(setup, hass):
@@ -245,3 +249,25 @@ async def test_legacy_model_reports_single_movie(setup):
     a = (await call(ws, "look_save", entry_id=entry.entry_id, look={"name": "Alt", "data": {}}))["result"]
     r = await call(ws, "look_play", entry_id=entry.entry_id, look_id=a["id"])
     assert "only one movie" in r["error"]["message"]
+
+
+async def test_info_reports_storage(setup):
+    entry, ws, fake = setup
+    fake.movies_ = [{"id": 1, "name": "Glow", "unique_id": "u", "frames_number": 1440}, {"id": 2, "name": "Pine A", "unique_id": "v", "frames_number": 96}]
+    fake.avail = 1234
+    e = (await call(ws, "info"))["result"]["entries"][0]
+    st = e["storage"]
+    assert st["used"] == 2 and st["max"] == 55 and st["free_frames"] == 1234 and st["capacity"] == 3000
+    assert [m["name"] for m in st["movies"]] == ["Glow", "Pine A"] and st["movies"][1]["pine"] and not st["movies"][0]["pine"]
+    assert e["device"] == {"product": "TWS400STP", "fw_family": "F", "led_profile": "RGB", "firmware": "2.8.18"}
+    assert e["shape"] == "tree"
+
+
+async def test_movie_delete_only_pine_movies(setup):
+    entry, ws, fake = setup
+    fake.movies_ = [{"id": 1, "name": "Glow", "unique_id": "u", "frames_number": 1440}, {"id": 2, "name": "Pine A", "unique_id": "v", "frames_number": 96}]
+    r = await call(ws, "movie_delete", entry_id=entry.entry_id, movie_id=1)
+    assert not r["success"] and "Twinkly app" in r["error"]["message"]
+    assert (await call(ws, "movie_delete", entry_id=entry.entry_id, movie_id=2))["success"]
+    assert [m["name"] for m in fake.movies_] == ["Glow"]
+    assert "not found" in (await call(ws, "movie_delete", entry_id=entry.entry_id, movie_id=99))["error"]["message"]

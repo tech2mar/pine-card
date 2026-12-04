@@ -22,6 +22,7 @@ const R = async () => JSON.parse(await ev(`(()=>{const r=card.shadowRoot.querySe
 const touch = (type, pts) => send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: i })) });
 const stroke = async (pts) => { await touch("touchStart", [pts[0]]); for (const p of pts.slice(1)) { await touch("touchMove", [p]); await sleep(16); } await touch("touchEnd", []); await sleep(200); };
 const scroll = async () => JSON.parse(await ev(`JSON.stringify([window.scrollX, window.scrollY])`));
+await ev(`card.s.tool='select'; card._ui();`);
 await ev(`window.__rl=0; const o=card._renderLooks.bind(card); card._renderLooks=()=>{window.__rl++; o();}; 1`);
 let r = await R(); const cx = r.l + r.w / 2, cy = r.t + r.h / 2;
 // 1) swipe up/down on the tree

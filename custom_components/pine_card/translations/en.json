@@ -20,10 +20,13 @@
   "options": {
     "step": {
       "init": {
-        "title": "Tree shape",
-        "description": "Only for trees without a layout measured in the Twinkly app: how the LEDs wind around the tree.",
+        "title": "Shape",
+        "description": "How the LEDs are arranged (only used when no layout was measured in the Twinkly app).",
         "data": {
-          "turns": "Turns (spiral)",
+          "shape": "Shape",
+          "turns": "Turns (tree spiral)",
+          "columns": "LEDs per row (wall)",
+          "serpentine": "Rows run zig-zag (wall)",
           "bottom_first": "String starts at the bottom"
         }
       }
@@ -42,6 +45,15 @@
           "name": "Look",
           "description": "ID of the saved look"
         }
+      }
+    }
+  },
+  "selector": {
+    "shape": {
+      "options": {
+        "tree": "Tree (spiral)",
+        "wall": "Wall / curtain (grid)",
+        "line": "Line"
       }
     }
   }

@@ -7,7 +7,9 @@ from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .client import TwinklyClient, TwinklyError
-from .const import CONF_BOTTOM_FIRST, CONF_HOST, CONF_TURNS, DEFAULT_TURNS, DOMAIN
+from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig, SelectSelectorMode
+
+from .const import CONF_BOTTOM_FIRST, CONF_COLUMNS, CONF_HOST, CONF_SERPENTINE, CONF_SHAPE, CONF_TURNS, DEFAULT_TURNS, DOMAIN, SHAPES
 
 
 class PineCardFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -41,6 +43,9 @@ class OptionsFlow(config_entries.OptionsFlow):
             return self.async_create_entry(data=user_input)
         o = self.config_entry.options
         return self.async_show_form(step_id="init", data_schema=vol.Schema({
+            vol.Required(CONF_SHAPE, default=o.get(CONF_SHAPE, "tree")): SelectSelector(SelectSelectorConfig(options=SHAPES, translation_key="shape", mode=SelectSelectorMode.LIST)),
             vol.Required(CONF_TURNS, default=o.get(CONF_TURNS, DEFAULT_TURNS)): vol.All(vol.Coerce(float), vol.Range(min=1, max=30)),
+            vol.Required(CONF_COLUMNS, default=o.get(CONF_COLUMNS, 10)): vol.All(vol.Coerce(int), vol.Range(min=1, max=500)),
+            vol.Required(CONF_SERPENTINE, default=o.get(CONF_SERPENTINE, True)): bool,
             vol.Required(CONF_BOTTOM_FIRST, default=o.get(CONF_BOTTOM_FIRST, True)): bool,
         }))

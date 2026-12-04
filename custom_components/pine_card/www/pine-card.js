@@ -1,4 +1,4 @@
-import { makeT, FX, GLOBAL_FX, FRAMES, FPS, buildLayout, newLook, ledRGB, renderMovie, isStatic, toBase64, project, pick } from "./pine-core.js";
+import { pickBand, makeT, FX, GLOBAL_FX, FRAMES, FPS, buildLayout, newLook, ledRGB, renderMovie, isStatic, toBase64, project, pick } from "./pine-core.js";
 
 const SWATCHES = ["#ff3b30", "#ff9500", "#ffcc00", "#ffd9a0", "#34c759", "#00c7be", "#32ade6", "#5856d6", "#af52de", "#ff2d92", "#ffffff", "#c8102e"];
 const ic = (mdi, fallback) => (customElements.get("ha-icon") ? `<ha-icon icon="${mdi}"></ha-icon>` : `<b style="font-weight:400">${fallback}</b>`);
@@ -30,7 +30,7 @@ canvas { width:100%; height:420px; touch-action:none; -webkit-user-select:none; 
 .opt.on { background:rgb(var(--fc)); color:var(--fc-text); }
 .opt:not(.on):hover { background:rgba(var(--fc),0.18); }
 .tools { flex:none; width:auto; height:36px; padding:3px; }
-.tools .opt { flex:none; width:38px; padding:0; }
+.tools .opt { flex:none; width:36px; padding:0; }
 .row2 { display:flex; gap:8px; }
 .row2 > .feature { flex:1; }
 .sp { flex:none; width:148px; }
@@ -76,13 +76,17 @@ button#save { height:var(--feature-h); border:0; border-radius:var(--feature-r);
 .status { font-size:12px; color:var(--secondary-text-color); min-height:16px; padding:0 2px; }
 .err { color:var(--error-color,#f44); }
 .hint { font-size:12px; color:var(--secondary-text-color); }
+.membar { position:relative; height:14px; border-radius:7px; background:rgba(127,127,127,0.18); overflow:hidden; margin-top:4px; }
+.memfill { position:absolute; left:0; top:0; bottom:0; background:rgb(var(--fc)); border-radius:7px; }
+.memneed { position:absolute; top:0; bottom:0; background:repeating-linear-gradient(45deg, rgba(var(--fc),.55) 0 4px, rgba(var(--fc),.2) 4px 8px); }
+.memneed.over { background:repeating-linear-gradient(45deg, var(--error-color,#f44) 0 4px, rgba(255,68,68,.3) 4px 8px); }
 `;
 
 class PineCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.s = { entries: [], idx: 0, tool: "select", brush: 0.09, rot: 0, sel: new Set(), color: [255, 170, 60], fx: "none", sp: 1, through: false, hist: [], status: "", err: false, k: 0, lookName: "", lookId: null, busy: false };
+    this.s = { entries: [], idx: 0, tool: "paint", seg: 4, brush: 0.09, rot: 0, sel: new Set(), color: [255, 170, 60], fx: "none", sp: 1, through: false, hist: [], status: "", err: false, k: 0, lookName: "", lookId: null, busy: false };
     this._built = false;
   }
   setConfig(c) { this.config = c || {}; }
@@ -141,14 +145,15 @@ class PineCard extends HTMLElement {
       <div class="top"><div class="ico">${ic("mdi:pine-tree", "🌲")}</div>
         <div class="info"><span class="title">${this.config.title || this.t("title")}</span><span class="sub" id="hint"></span></div>
         <select id="entry" style="display:none"></select>
-        <div class="feature tools"><button class="opt" data-tool="select" title="${this.t("select")}">${ic("mdi:cursor-default-click-outline", "☝️")}</button><button class="opt" data-tool="paint" title="${this.t("paint")}">${ic("mdi:brush", "🖌")}</button></div></div>
+        <div class="feature tools"><button class="opt" data-tool="select" title="${this.t("select")}">${ic("mdi:cursor-default-click-outline", "☝️")}</button><button class="opt" data-tool="paint" title="${this.t("paint")}">${ic("mdi:brush", "🖌")}</button><button class="opt" data-tool="band" title="${this.t("band")}">${ic("mdi:reorder-horizontal", "☰")}</button></div></div>
       <div class="cvwrap"><canvas id="cv"></canvas><span class="selinfo"></span></div>
+      <div class="feature" id="segf" style="display:none"></div>
       <div class="feature slider rotbar" id="rotf"><div class="fill"></div><span class="lbl">${ic("mdi:rotate-3d-variant", "⟳")}${this.t("rotate")}</span><input type="range" id="rot" min="0" max="360" value="0" aria-label="${this.t("rotate")}"></div>
       <div class="feature sws" id="sw"><input type="color" id="col" title="${this.t("color")}"></div>
       <div class="feature" id="fx"></div>
       <div class="feature" id="spseg"></div>
       <div class="actions"><button class="main" id="apply">${ic("mdi:pine-tree", "✨")}<span>${this.t("apply")}</span></button>
-        <button class="ibtn" id="undo" title="Undo">${ic("mdi:undo", "↩︎")}</button><button class="ibtn" id="all" title="${this.t("all")}">${ic("mdi:select-all", "▣")}</button><button class="ibtn" id="none" title="${this.t("none")}">${ic("mdi:select-off", "□")}</button><button class="ibtn" id="inv" title="${this.t("invert")}">${ic("mdi:select-compare", "◩")}</button></div>
+        <button class="ibtn" id="fill" title="${this.t("fill")}">${ic("mdi:format-color-fill", "🪣")}</button><button class="ibtn" id="undo" title="Undo">${ic("mdi:undo", "↩︎")}</button><span id="selbtns" style="display:contents"><button class="ibtn" id="all" title="${this.t("all")}">${ic("mdi:select-all", "▣")}</button><button class="ibtn" id="none" title="${this.t("none")}">${ic("mdi:select-off", "□")}</button><button class="ibtn" id="inv" title="${this.t("invert")}">${ic("mdi:select-compare", "◩")}</button></span></div>
       <div class="status"></div>
       <details id="d_more"><summary>${ic("mdi:tune-variant", "⚙️")}${this.t("more")}</summary>
         <div class="feature slider"><div class="fill" id="brushfill"></div><span class="lbl">${ic("mdi:brush-variant", "🖌")}${this.t("brush")}</span><input type="range" id="brush" min="2" max="30" value="9" aria-label="${this.t("brush")}"></div>
@@ -157,7 +162,12 @@ class PineCard extends HTMLElement {
         <div class="feature slider" style="margin-top:8px"><div class="fill" id="gspfill"></div><span class="lbl">${ic("mdi:speedometer", "⏱")}${this.t("speed")}</span><input type="range" id="gsp" min="1" max="4" value="1" aria-label="${this.t("whole")} ${this.t("speed")}"></div></details>
       <details id="d_looks"><summary id="looksumrow">${ic("mdi:palette-swatch-variant", "💾")}<span id="looksum">${this.t("looks")}</span></summary>
         <div class="row"><input type="text" id="lname" placeholder="${this.t("lookname")}"><button id="save">${ic("mdi:content-save", "💾")}${this.t("save")}</button></div>
-        <div class="looks" id="looks"></div></details></div></ha-card>`;
+        <div class="looks" id="looks"></div><div class="hint" id="store" style="margin-top:8px"></div></details>
+      <details id="d_mem"><summary>${ic("mdi:memory", "▦")}<span>${this.t("memory")}</span></summary>
+        <div class="membar"><div class="memfill" id="memfill"></div><div class="memneed" id="memneed"></div></div>
+        <div class="hint" id="memline" style="margin-top:6px"></div><div class="hint" id="memlook"></div>
+        <div class="hint" id="memdev" style="margin-top:2px"></div>
+        <div class="hint" style="margin-top:10px">${this.t("mem_big")}</div><div class="looks" id="memlist"></div></details></div></ha-card>`;
     const $ = s => root.querySelector(s);
     this.cv = $("#cv"); this.ctx = this.cv.getContext("2d");
     const sw = $("#sw");
@@ -171,6 +181,9 @@ class PineCard extends HTMLElement {
     $("#gsp").oninput = e => { this.look.global.sp = +e.target.value; this._fills(); };
     const spseg = $("#spseg"); [1, 2, 3, 4].forEach(n => { const b = document.createElement("button"); b.className = "opt"; b.dataset.sp = n; b.innerHTML = (n === 1 ? ic("mdi:speedometer-slow", "") : n === 4 ? ic("mdi:speedometer", "") : "") + "<span>×" + n + "</span>"; b.title = this.t("speed") + " " + n; spseg.appendChild(b); });
     spseg.onclick = e => { const n = +(e.target.closest("[data-sp]")?.dataset.sp); if (!n) return; this.s.sp = n; if (this.s.tool === "select" && this.s.sel.size) { this._snap(); this._applyToLeds(this.s.sel); } this._ui(); };
+    const segf = $("#segf"); [2, 3, 4, 6, 8, 12].forEach(n => { const b = document.createElement("button"); b.className = "opt"; b.dataset.seg = n; b.innerHTML = `<span>${n}</span>`; b.title = `${n} ${this.t("segments")}`; segf.appendChild(b); });
+    segf.onclick = e => { const n = +(e.target.closest("[data-seg]")?.dataset.seg); if (n) { this.s.seg = n; this._ui(); } };
+    $("#fill").onclick = () => { this._snap(); this._applyToLeds(this.look.leds.keys()); this._ui(); };
     root.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => { this.s.tool = b.dataset.tool; this._ui(); });
     $("#all").onclick = () => { this.s.sel = new Set(this.look.leds.keys()); this._ui(); };
     $("#none").onclick = () => { this.s.sel = new Set(); this._ui(); };
@@ -236,6 +249,7 @@ class PineCard extends HTMLElement {
   _touch(e) {
     if (!this.layout) return;
     const p = this._toBoard(e);
+    if (this.s.tool === "band") { this._applyToLeds(pickBand(this.layout.pts, p.sy, this.s.seg)); return; }
     const hit = pick(this.layout.pts, this.s.rot, this.layout.hasZ, p.sx, p.sy, this.s.brush, !this.s.through);
     if (this.s.tool === "paint") this._applyToLeds(hit);
     else hit.forEach(i => this.s.sel.add(i));
@@ -257,8 +271,14 @@ class PineCard extends HTMLElement {
     root.querySelectorAll("[data-g]").forEach(b => b.classList.toggle("on", b.dataset.g === this.look.global.fx));
     root.querySelectorAll(".sw").forEach(b => b.classList.toggle("on", b.dataset.hex === rgb2hex(s.color)));
     root.querySelector("#col").value = rgb2hex(s.color);
+    root.querySelector("#segf").style.display = s.tool === "band" ? "" : "none";
+    root.querySelectorAll("[data-seg]").forEach(b => b.classList.toggle("on", +b.dataset.seg === s.seg));
+    root.querySelector("#rotf").style.display = this.layout && this.layout.hasZ && s.tool !== "band" ? "" : "none";
+    root.querySelector("#selbtns").style.display = s.tool === "select" ? "contents" : "none";
+    const st = this.entry && this.entry.storage, stEl = root.querySelector("#store");
+    if (stEl) stEl.textContent = this.entry && this.entry.multi === false ? this.t("storage_one") : st ? this.t("storage", { used: st.used, max: st.max, free: st.free_frames }) : "";
     root.querySelectorAll("[data-sp]").forEach(b => b.classList.toggle("on", +b.dataset.sp === s.sp));
-    root.querySelector("#hint").textContent = [s.sel.size ? this.t("sel_n", { n: s.sel.size }) : null, this.t(s.tool === "paint" ? "paint" : "select"), this.t(this.layout && this.layout.real ? "layout_real" : "layout_spiral")].filter(Boolean).join(" · ");
+    root.querySelector("#hint").textContent = [s.sel.size ? this.t("sel_n", { n: s.sel.size }) : null, this.t(s.tool), this.t(this.layout && this.layout.real ? "layout_real" : this.layout && this.layout.shape === "wall" ? "layout_wall" : this.layout && this.layout.shape === "line" ? "layout_line" : "layout_spiral")].filter(Boolean).join(" · ");
     root.querySelector("#rot").disabled = !(this.layout && this.layout.hasZ);
     const sel = root.querySelector("#entry");
     const ek = s.entries.map(e => e.entry_id).join() + "|" + s.idx;
@@ -266,8 +286,39 @@ class PineCard extends HTMLElement {
       sel.innerHTML = s.entries.map((e, i) => `<option value="${i}" ${i === s.idx ? "selected" : ""}>${e.title}</option>`).join(""); }
     const lk = JSON.stringify(((this.entry && this.entry.looks) || []).map(l => [l.id, l.name])) + (this.entry && this.entry.multi);
     if (lk !== this._lk) { this._lk = lk; this._renderLooks(); }
+    this._renderMem();
     const n = ((this.entry && this.entry.looks) || []).length;
     root.querySelector("#looksum").textContent = n ? this.t("looks_n", { n }) : this.t("looks");
+  }
+  _need() { return isStatic(this.look) ? 2 : FRAMES; }
+  _renderMem() {
+    const r = this.shadowRoot, e = this.entry; if (!e || !r.querySelector("#memline")) return;
+    const st = e.storage, need = this._need();
+    r.querySelector("#memdev").textContent = e.device && e.device.product ? (e.device.firmware ? this.t("device", { product: e.device.product, fw: e.device.firmware }) : e.device.product) + ` · ${e.leds} LEDs` : "";
+    r.querySelector("#memlook").textContent = this.t("mem_need", { n: need, kind: this.t(need === 2 ? "kind_calm" : "kind_anim") });
+    if (!st || !st.capacity) { r.querySelector("#memline").textContent = e.multi === false ? this.t("storage_one") : ""; r.querySelector(".membar").style.display = "none"; return; }
+    const used = st.capacity - (st.free_frames ?? 0), pct = x => Math.max(0, Math.min(100, x / st.capacity * 100));
+    r.querySelector(".membar").style.display = "";
+    r.querySelector("#memfill").style.width = pct(used) + "%";
+    const nd = r.querySelector("#memneed"); nd.style.left = pct(used) + "%"; nd.style.width = pct(need) + "%"; nd.classList.toggle("over", need > (st.free_frames ?? 0));
+    r.querySelector("#memline").textContent = this.t("mem_line", { used: used.toLocaleString(this._hass && this._hass.language), cap: st.capacity.toLocaleString(this._hass && this._hass.language), slots: st.used, max: st.max });
+    const mk = JSON.stringify(st.movies);
+    if (mk !== this._mk) {
+      this._mk = mk; const box = r.querySelector("#memlist"); box.innerHTML = "";
+      (st.movies || []).slice(0, 8).forEach(m => {
+        const d = document.createElement("div"); d.className = "look";
+        d.innerHTML = `<span>${m.name}</span><span class="hint" style="flex:none">${m.frames}</span>` + (m.pine ? `<button data-del="${m.id}" title="${this.t("del_tip")}">${ic("mdi:delete-outline", "✕")}</button>` : `<span class="hint" style="flex:none;width:34px;text-align:center" title="${this.t("mem_other")}">${ic("mdi:lock-outline", "🔒")}</span>`);
+        d.onclick = async ev => {
+          const id = ev.target.closest("[data-del]")?.dataset.del; if (!id || !confirm(this.t("mem_del_q", { n: m.name }))) return;
+          try { await this._hass.callWS({ type: "pine_card/movie_delete", entry_id: e.entry_id, movie_id: +id }); await this._refresh(); } catch (err) { this._say(err.message || String(err), true); }
+        };
+        box.appendChild(d);
+      });
+    }
+  }
+  async _refresh() {
+    const e = this.entry; if (!e) return;
+    try { const r = await this._hass.callWS({ type: "pine_card/info", entry_id: e.entry_id }); Object.assign(e, r.entries[0]); this._lk = null; this._ui(); } catch (err) { /* keep old data */ }
   }
   _renderLooks() {
     const box = this.shadowRoot.querySelector("#looks"), e = this.entry;
@@ -292,10 +343,13 @@ class PineCard extends HTMLElement {
     this.s.busy = true; this._say(this.t("uploading"));
     try {
       const stat = isStatic(this.look), N = stat ? 2 : FRAMES;
+      const st = e.storage, mine = (e.looks || []).find(l => l.id === lookId), own = st && (st.movies || []).find(m => m.pine && (m.name === "Pine " + (this.s.lookName || "Editor") || (mine && m.id === mine.movie_id)));
+      if (st && st.free_frames != null && N > st.free_frames + (own ? own.frames : 0)) { this._say(this.t("mem_full", { need: N, free: st.free_frames }), true); return; }
       const bytes = renderMovie(this.look, this.layout.pts, N);
       const r = await this._hass.callWS({ type: "pine_card/apply", entry_id: e.entry_id, name: this.s.lookName || "Editor",
         frames: toBase64(bytes), leds: this.look.n, frames_number: N, fps: stat ? 1 : FPS, ...(lookId ? { look_id: lookId } : {}) });
       this._say(this.t("done"));
+      this._refresh();
       return r;
     } catch (err) { this._say(err.message || String(err), true); }
     finally { this.s.busy = false; }
@@ -338,7 +392,14 @@ class PineCard extends HTMLElement {
     const W = cv.width, H = cv.height; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
     // Tannen-Schatten
     ctx.fillStyle = "rgba(255,255,255,0.035)"; ctx.beginPath();
-    ctx.moveTo(W / 2, H * 0.05); ctx.lineTo(W / 2 + W * 0.46, H * 0.95); ctx.lineTo(W / 2 - W * 0.46, H * 0.95); ctx.closePath(); ctx.fill();
+    if (this.layout.shape === "tree") { ctx.moveTo(W / 2, H * 0.05); ctx.lineTo(W / 2 + W * 0.46, H * 0.95); ctx.lineTo(W / 2 - W * 0.46, H * 0.95); ctx.closePath(); }
+    else ctx.rect(W * 0.04, H * 0.04, W * 0.92, H * 0.92);
+    ctx.fill();
+    if (this.s.tool === "band") {                     // segment boundaries, like guide lines on paper
+      ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.lineWidth = Math.max(1, (window.devicePixelRatio || 1)); ctx.setLineDash([6, 6]);
+      for (let b = 1; b < this.s.seg; b++) { const y = H * 0.95 - (b / this.s.seg) * H * 0.9; ctx.beginPath(); ctx.moveTo(W * 0.03, y); ctx.lineTo(W * 0.97, y); ctx.stroke(); }
+      ctx.setLineDash([]);
+    }
     const pts = this.layout.pts, hasZ = this.layout.hasZ, rot = this.s.rot, order = [];
     for (let i = 0; i < pts.length; i++) { const p = project(pts[i], rot, hasZ); order.push([i, p]); }
     order.sort((a, b) => a[1].depth - b[1].depth);

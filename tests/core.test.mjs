@@ -48,3 +48,17 @@ assert.equal(makeT("fr")("selected", { n: 2 }), "2 LEDs selected", "unknown lang
 for (const k of Object.keys(I18N.en)) assert.ok(I18N.de[k], `missing in de: ${k}`);
 for (const k of Object.keys(I18N.de)) assert.ok(I18N.en[k], `missing in en: ${k}`);
 console.log("i18n: ok");
+
+import { wallLayout, lineLayout, pickBand, bandOf } from "../custom_components/pine_card/www/pine-core.js";
+const wall = wallLayout(30, 10, true, true);
+assert.equal(wall.length, 30); assert.ok(wall.every(p => p.z === 0), "wall is flat");
+assert.ok(wall[9].x > wall[0].x && Math.abs(wall[10].x - wall[9].x) < 1e-9, "zig-zag: row 2 starts where row 1 ends");
+assert.equal(wall[0].y, 0); assert.equal(wall[29].y, 1);
+const wall2 = wallLayout(30, 10, false, true); assert.ok(Math.abs(wall2[10].x - wall2[0].x) < 1e-9, "no zig-zag: every row starts left");
+assert.equal(lineLayout(5).length, 5);
+assert.equal(bandOf(0, 4), 0); assert.equal(bandOf(0.99, 4), 3); assert.equal(bandOf(1, 4), 3);
+const bottom = pickBand(spiralLayout(400, 9, true), 0.1, 4);
+assert.ok(bottom.length > 80 && bottom.length < 120, `bottom quarter ≈ 100 LEDs (${bottom.length})`);
+assert.equal(buildLayout({ leds: 30, shape: "wall", columns: 10, layout: { synthesized: true, coordinates: [] } }).hasZ, false);
+assert.equal(buildLayout({ leds: 30, shape: "line", layout: null }).shape, "line");
+console.log("shapes + bands: ok");

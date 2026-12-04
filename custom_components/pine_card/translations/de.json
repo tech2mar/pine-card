@@ -20,10 +20,13 @@
   "options": {
     "step": {
       "init": {
-        "title": "Baumform",
-        "description": "Nur für Bäume ohne eingemessenes Layout: Wie die LEDs um den Baum laufen.",
+        "title": "Form",
+        "description": "Wie die LEDs angeordnet sind (nur ohne in der Twinkly-App eingemessenes Layout).",
         "data": {
-          "turns": "Windungen (Spirale)",
+          "shape": "Form",
+          "turns": "Windungen (Baum-Spirale)",
+          "columns": "LEDs pro Reihe (Wand)",
+          "serpentine": "Reihen im Zickzack (Wand)",
           "bottom_first": "Strang beginnt unten"
         }
       }
@@ -42,6 +45,15 @@
           "name": "Look",
           "description": "ID des gespeicherten Looks"
         }
+      }
+    }
+  },
+  "selector": {
+    "shape": {
+      "options": {
+        "tree": "Baum (Spirale)",
+        "wall": "Wand / Vorhang (Raster)",
+        "line": "Linie"
       }
     }
   }

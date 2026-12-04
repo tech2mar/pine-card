@@ -18,12 +18,12 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
 from .client import TwinklyClient, TwinklyError
-from .const import (CARD_URL, CONF_BOTTOM_FIRST, CONF_HOST, CONF_TURNS, DEFAULT_TURNS, DOMAIN,
+from .const import (CARD_URL, CONF_BOTTOM_FIRST, CONF_COLUMNS, CONF_HOST, CONF_SERPENTINE, CONF_SHAPE, CONF_TURNS, DEFAULT_TURNS, DOMAIN,
                     MOVIE_PREFIX, STORE_KEY, STORE_VERSION)
 
 _LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-VERSION = "0.1.6"
+VERSION = "0.2.0"
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -36,6 +36,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     websocket_api.async_register_command(hass, ws_look_save)
     websocket_api.async_register_command(hass, ws_look_delete)
     websocket_api.async_register_command(hass, ws_look_play)
+    websocket_api.async_register_command(hass, ws_movie_delete)
 
     async def play_look(call: ServiceCall) -> None:
         await _play(hass, call.data["entry_id"], call.data["look_id"])
@@ -94,7 +95,9 @@ def _entry_info(hass: HomeAssistant, entry: ConfigEntry) -> dict:
     return {"entry_id": entry.entry_id, "title": entry.title, "host": entry.data[CONF_HOST],
             "leds": entry.data.get("leds", 0), "product": entry.data.get("product", ""),
             "turns": entry.options.get(CONF_TURNS, DEFAULT_TURNS),
-            "bottom_first": entry.options.get(CONF_BOTTOM_FIRST, True)}
+            "bottom_first": entry.options.get(CONF_BOTTOM_FIRST, True),
+            "shape": entry.options.get(CONF_SHAPE, "tree"), "columns": entry.options.get(CONF_COLUMNS, 10),
+            "serpentine": entry.options.get(CONF_SERPENTINE, True)}
 
 
 @websocket_api.require_admin
@@ -109,8 +112,21 @@ async def ws_info(hass, connection, msg):
         info = _entry_info(hass, e)
         info["looks"] = data["looks"].get(e.entry_id, [])
         info["multi"] = getattr(hass.data[DOMAIN]["clients"].get(e.entry_id), "multi", True)
+        info["storage"] = None
         try:
-            lay = await _client(hass, e.entry_id).layout()
+            client = _client(hass, e.entry_id)
+            info["device"] = {"product": client.info.get("product_code"), "fw_family": client.info.get("fw_family"),
+                              "led_profile": client.info.get("led_profile"), "firmware": await client.firmware()}
+            if client.multi:
+                listing = await client.movies()
+                movies = listing.get("movies", [])
+                info["storage"] = {"used": len(movies), "max": client.info.get("max_movies", 55),
+                                   "free_frames": listing.get("available_frames"),
+                                   "capacity": client.info.get("movie_capacity"),
+                                   "movies": sorted(({"id": m.get("id"), "name": m.get("name", ""), "frames": m.get("frames_number", 0),
+                                                      "pine": str(m.get("name", "")).startswith(MOVIE_PREFIX)} for m in movies),
+                                                    key=lambda m: -(m["frames"] or 0))}
+            lay = await client.layout()
             info["layout"] = {"source": lay.get("source"), "synthesized": lay.get("synthesized", False),
                               "coordinates": lay.get("coordinates", [])}
         except TwinklyError as err:
@@ -207,6 +223,31 @@ async def ws_look_delete(hass, connection, msg):
 async def ws_look_play(hass, connection, msg):
     try:
         await _play(hass, msg["entry_id"], msg["look_id"])
+        connection.send_result(msg["id"], True)
+    except TwinklyError as err:
+        connection.send_error(msg["id"], "twinkly_error", str(err))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "pine_card/movie_delete", vol.Required("entry_id"): str,
+                                  vol.Required("movie_id"): int})
+@websocket_api.async_response
+async def ws_movie_delete(hass, connection, msg):
+    """Delete a movie from the tree – only movies made by Pine Card (name starts with the Pine prefix)."""
+    try:
+        client = _client(hass, msg["entry_id"])
+        async with client.lock:
+            m = next((x for x in (await client.movies()).get("movies", []) if x.get("id") == msg["movie_id"]), None)
+            if m is None:
+                raise TwinklyError("Movie not found on the tree")
+            if not str(m.get("name", "")).startswith(MOVIE_PREFIX):
+                raise TwinklyError("Only movies made by Pine Card can be deleted here – use the Twinkly app for others")
+            await client.delete_movie(m["id"])
+        data = await _data(hass)
+        for look in data["looks"].get(msg["entry_id"], []):
+            if look.get("movie_id") == m["id"] and look.get("unique_id") == m.get("unique_id"):
+                look["movie_id"] = look["unique_id"] = None
+        await hass.data[DOMAIN]["store"].async_save(data)
         connection.send_result(msg["id"], True)
     except TwinklyError as err:
         connection.send_error(msg["id"], "twinkly_error", str(err))
