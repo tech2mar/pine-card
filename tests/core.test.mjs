@@ -62,3 +62,104 @@ assert.ok(bottom.length > 80 && bottom.length < 120, `bottom quarter ≈ 100 LED
 assert.equal(buildLayout({ leds: 30, shape: "wall", columns: 10, layout: { synthesized: true, coordinates: [] } }).hasZ, false);
 assert.equal(buildLayout({ leds: 30, shape: "line", layout: null }).shape, "line");
 console.log("shapes + bands: ok");
+
+// --- presets ---
+import { PICTURES, SCHEMES, gridOf, isFlat, applyPicture, applyScheme } from "../custom_components/pine_card/www/pine-presets.js";
+{
+  for (const p of PICTURES) {
+    assert.equal(p.art.length, 8, `${p.id}: 8 rows`);
+    assert.ok(p.art.every(r => r.length === 8 && /^[.ykrpgbcwo]+$/.test(r)), `${p.id}: 8 columns, known colours`);
+  }
+  // 8x8 wall, zig-zag wiring: every LED shows the picture pixel at its place
+  const wall = wallLayout(64, 8, true, true), g = gridOf(wall);
+  assert.deepEqual([g.cols, g.rows], [8, 8]);
+  assert.ok(isFlat(wall) && !isFlat(spiralLayout(10)));
+  const heart = PICTURES.find(p => p.id === "heart");
+  const look = applyPicture(heart, wall, newLook(64));
+  wall.forEach((pt, i) => {
+    const [c, r] = g.at[i]; const ch = heart.art[7 - r][c];
+    assert.equal(look.leds[i].c[0] > 0, ch !== ".", `pixel ${c},${r}`);
+  });
+  assert.equal(look.leds.filter(l => l.fx === "breathe").length, heart.art.join("").replace(/\./g, "").length, "pulsing only where there is colour");
+
+  // a wider wall (16 x 8): picture keeps its shape, centred, empty left and right
+  const wide = wallLayout(128, 16, false, true), lw = applyPicture(PICTURES[0], wide, newLook(128)), gw = gridOf(wide);
+  const litCols = new Set(wide.map((_, i) => i).filter(i => lw.leds[i].c.some(v => v > 0)).map(i => gw.at[i][0]));
+  assert.deepEqual([Math.min(...litCols), Math.max(...litCols)], [4, 11], "8 columns centred on 16");
+
+  // irregular (measured) layout: stretched, no crash
+  const irr = Array.from({ length: 50 }, (_, i) => ({ x: Math.sin(i) * 0.9, y: (i * 0.37) % 1, z: 0 }));
+  assert.equal(gridOf(irr), null);
+  assert.equal(applyPicture(PICTURES[1], irr, newLook(50)).leds.length, 50);
+
+  // schemes work on a tree and on a line
+  const tree = spiralLayout(100, 9, true);
+  for (const s of SCHEMES) {
+    const l = applyScheme(s, tree, newLook(100));
+    assert.ok(l.leds.every(x => x.c.length === 3 && x.c.every(v => v >= 0 && v <= 255)), `${s.id} valid colours`);
+  }
+  const candy = applyScheme(SCHEMES.find(s => s.id === "candy"), tree, newLook(100));
+  assert.ok(new Set(candy.leds.map(l => l.c.join())).size === 2, "candy cane = two colours");
+  const rain = applyScheme(SCHEMES.find(s => s.id === "rainbow"), tree, newLook(100));
+  assert.ok(new Set(rain.leds.map(l => l.c.join())).size > 20, "rainbow has many hues");
+  // presets stay cheap: pictures without animation are static (2 frames to upload)
+  assert.ok(isStatic(applyPicture(PICTURES.find(p => p.id === "smile"), wall, newLook(64))), "smiley is static");
+}
+console.log("presets ok");
+
+// --- emoji on a wall ---
+import { applyEmojiPixels, emojiSide, tuneColor, placeGrid, EMOJI_FAVORITES } from "../custom_components/pine_card/www/pine-presets.js";
+{
+  assert.equal(EMOJI_FAVORITES.length, 24);
+  assert.deepEqual(tuneColor([0, 0, 0]), [0, 0, 0], "black stays black");
+  const warm = tuneColor([240, 200, 40]); assert.ok(warm[0] > 200 && warm[2] < 40, "yellow stays yellow");
+  const grey = tuneColor([128, 128, 128]); assert.ok(Math.abs(grey[0] - grey[1]) < 1, "grey stays grey");
+  const wall = wallLayout(400, 20, true, true);
+  assert.equal(emojiSide(wall), 20); assert.equal(emojiSide(spiralLayout(10)), 16);
+  // a 4x4 "emoji": left half red opaque, right half transparent, one black pixel
+  const side = 4, px = new Uint8ClampedArray(side * side * 4);
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) { const o = (y * side + x) * 4; if (x < 2) { px[o] = 230; px[o + 1] = 20; px[o + 2] = 20; px[o + 3] = 255; } }
+  px[0] = 0; px[1] = 0; px[2] = 0; px[3] = 255;               // top-left black = off
+  const lk = applyEmojiPixels(px, side, wall, newLook(400));
+  const gg = gridOf(wall);
+  const lit = i => lk.leds[i].c.some(v => v > 0), cell = (c, r) => wall.findIndex((_, i) => gg.at[i][0] === c && gg.at[i][1] === r);
+  assert.ok(lit(cell(7, 12)) && !lit(cell(11, 12)), "left half lit, right half (transparent) off");
+  assert.ok(!lit(cell(2, 17)), "black pixel stays off");
+  assert.ok(lk.leds.filter((_, i) => lit(i)).every(l => l.fx === "none") && isStatic(lk), "emoji are static: 2 frames");
+}
+console.log("emoji ok");
+
+// --- moving pictures on walls / curtains ---
+import { movieSpec, sourceIndex } from "../custom_components/pine_card/www/pine-core.js";
+{
+  const wall = wallLayout(400, 20, true, true), g = gridOf(wall);
+  const cellOf = (c, r) => wall.findIndex((_, i) => g.at[i][0] === c && g.at[i][1] === r);
+  const look = newLook(400); look.leds[cellOf(3, 5)] = { c: [255, 0, 0], fx: "none", sp: 1 };   // one red dot
+  look.global = { fx: "slide", sp: 1 };
+  const N = movieSpec(look, wall).N;
+  assert.equal(N, 20, "pure slide: one frame per column");
+  assert.equal(movieSpec(look, wall).fps, 3);
+  const red = k => wall.findIndex((_, i) => ledRGB(look, wall, i, k, N)[0] > 200 && ledRGB(look, wall, i, k, N)[1] < 50);
+  const at = k => g.at[red(k)];
+  assert.deepEqual(at(0), [3, 5]);
+  assert.deepEqual(at(1), [2, 5], "moves one column left per frame");
+  assert.deepEqual(at(3), [0, 5]);
+  assert.deepEqual(at(4), [19, 5], "wraps around");
+  assert.deepEqual(at(N), [3, 5], "seamless: frame N is frame 0");
+  look.global = { fx: "slide", sp: 2 };
+  assert.deepEqual(g.at[wall.findIndex((_, i) => ledRGB(look, wall, i, 1, N)[0] > 200 && ledRGB(look, wall, i, 1, N)[1] < 50)], [1, 5], "speed 2 = two columns per frame");
+  look.global = { fx: "rise", sp: 1 };
+  assert.equal(movieSpec(look, wall).N, 20);
+  assert.deepEqual(g.at[wall.findIndex((_, i) => ledRGB(look, wall, i, 1, 20)[0] > 200 && ledRGB(look, wall, i, 1, 20)[1] < 50)], [3, 4], "rise: moves down one row per frame, wraps (source row + 1)");
+  // with another effect the movie loops over about 96 frames, still a whole number of steps
+  look.global = { fx: "slide", sp: 1 }; look.leds[0] = { c: [0, 0, 255], fx: "twinkle", sp: 1 };
+  const m = movieSpec(look, wall); assert.equal(m.N % 20, 0); assert.ok(m.N >= 96 && m.fps === 12);
+  const a = renderMovie(look, wall, m.N), f0 = a.slice(0, 1200);
+  assert.deepEqual([...ledRGB(look, wall, 7, m.N, m.N)].map(Math.round), [...ledRGB(look, wall, 7, 0, m.N)].map(Math.round), "seamless with twinkle");
+  // static stays 2 frames; a tree ignores slide
+  assert.deepEqual(movieSpec(newLook(400), wall), { N: 2, fps: 1 });
+  const tree = spiralLayout(400, 9, true), tl = newLook(400); tl.global = { fx: "slide", sp: 1 };
+  assert.equal(sourceIndex(tl, tree, 5, 7, 96), 5, "tree: slide does nothing");
+  assert.equal(movieSpec(tl, tree).N, 96);
+}
+console.log("motion ok");

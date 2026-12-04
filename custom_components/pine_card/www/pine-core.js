@@ -5,11 +5,15 @@ export const FX = [
   { id: "twinkle", icon: "✦", mdi: "mdi:creation" },
   { id: "flicker", icon: "🕯", mdi: "mdi:candle" },
 ];
+import { gridOf } from "./pine-presets.js";
+
 export const GLOBAL_FX = [
   { id: "none", icon: "✕", mdi: "mdi:close" },
   { id: "up", icon: "↑", mdi: "mdi:arrow-up-bold" },
   { id: "down", icon: "↓", mdi: "mdi:arrow-down-bold" },
   { id: "spin", icon: "⟳", mdi: "mdi:rotate-3d-variant" },
+  { id: "slide", icon: "⇠", mdi: "mdi:arrow-left-bold", flatOnly: true },   // walls / curtains: the picture moves sideways, wraps around
+  { id: "rise", icon: "⇡", mdi: "mdi:arrow-up-bold-box", flatOnly: true },  // walls / curtains: the picture moves up, wraps around
 ];
 
 export const I18N = {
@@ -18,14 +22,17 @@ export const I18N = {
     tool: "Tool", brush: "Brush", through: "through the tree", rotate: "Rotate", color: "Color", effect: "Effect", speed: "Speed",
     whole: "Whole tree", apply: "Send to tree", lookname: "Name for this look", save: "Save",
     fx_none: "Calm", fx_breathe: "Breathe", fx_twinkle: "Twinkle", fx_flicker: "Flicker",
-    g_none: "Off", g_up: "Up", g_down: "Down", g_spin: "Spin",
+    g_none: "Off", g_up: "Up", g_down: "Down", g_spin: "Spin", g_slide: "Slide", g_rise: "Rise",
     selected: "{n} LEDs selected", layout_real: "measured layout", layout_spiral: "spiral approximation",
     play_tip: "Play on the tree", edit_tip: "Load into editor", del_tip: "Delete", del_q: "Delete “{n}”?",
     uploading: "Sending to the tree …", done: "Done – the tree shows your look.", playing: "“{n}” is playing.",
     need_name: "Please enter a name.", unreachable: "Pine Card is not reachable: {e}",
+    ed_title: "Title (optional)", ed_hide_when_offline: "Hide the card while the tree is not there (seasonal tree)", ed_offline_entity: "Tree light to watch (recommended, no polling)",
     legacy: "This model stores only one animation. Looks are saved here and re-sent when you press ▶.",
     ob_title: "Welcome to Pine Card", ob_text: "Set up your tree once, then come back to this card:",
     ob_1: "Give the tree a fixed IP address in your router.", ob_2: "Open the setup and enter that IP address.", ob_3: "Reload this page.",
+    pre_emoji: "Emoji (any emoji, walls and curtains)", pre_place: "Place",
+    presets: "Presets", pre_pictures: "Pictures (walls, curtains)", pre_schemes: "Colour schemes", pre_note: "Presets fill the editor; press “Send to tree” to send them to the device. Pictures without movement need very little memory.", pre_done: "Preset placed in the editor. Press “Send to tree” to send it.",
     more: "Brush & whole tree", looks: "Looks", looks_n: "Looks ({n})", sel_n: "{n} selected",
     band: "Band", fill: "Fill everything", segments: "Segments", layout_wall: "wall", layout_line: "line",
     storage: "{used} of {max} slots used · {free} frames free", storage_one: "This model stores one animation",
@@ -37,14 +44,17 @@ export const I18N = {
     tool: "Werkzeug", brush: "Pinsel", through: "durch den Baum", rotate: "Drehen", color: "Farbe", effect: "Effekt", speed: "Tempo",
     whole: "Ganzer Baum", apply: "Auf den Baum", lookname: "Name für diesen Look", save: "Speichern",
     fx_none: "Ruhig", fx_breathe: "Atmen", fx_twinkle: "Funkeln", fx_flicker: "Flackern",
-    g_none: "Aus", g_up: "Hoch", g_down: "Runter", g_spin: "Drehen",
+    g_none: "Aus", g_up: "Hoch", g_down: "Runter", g_spin: "Drehen", g_slide: "Schieben", g_rise: "Steigen",
     selected: "{n} LEDs gewählt", layout_real: "eingemessenes Layout", layout_spiral: "Spiral-Näherung",
     play_tip: "Auf dem Baum abspielen", edit_tip: "In den Editor laden", del_tip: "Löschen", del_q: "„{n}“ löschen?",
     uploading: "Wird auf den Baum geladen …", done: "Fertig – der Baum zeigt deinen Look.", playing: "„{n}“ läuft.",
     need_name: "Bitte einen Namen eintragen.", unreachable: "Pine Card nicht erreichbar: {e}",
+    ed_title: "Titel (optional)", ed_hide_when_offline: "Karte ausblenden, solange der Baum nicht da ist (Baum nur zur Saison)", ed_offline_entity: "Baum-Licht beobachten (empfohlen, ohne Abfragen)",
     legacy: "Dieses Modell speichert nur eine Animation. Looks werden hier gespeichert und bei ▶ neu gesendet.",
     ob_title: "Willkommen bei Pine Card", ob_text: "Richte deinen Baum einmal ein und kehre dann zu dieser Karte zurück:",
     ob_1: "Gib dem Baum im Router eine feste IP-Adresse.", ob_2: "Öffne die Einrichtung und trage die IP-Adresse ein.", ob_3: "Lade diese Seite neu.",
+    pre_emoji: "Emoji (beliebig, Wände und Vorhänge)", pre_place: "Platzieren",
+    presets: "Vorlagen", pre_pictures: "Bilder (Wände, Vorhänge)", pre_schemes: "Farbschemata", pre_note: "Vorlagen füllen den Editor; mit „Auf den Baum“ gehen sie aufs Gerät. Bilder ohne Bewegung brauchen kaum Speicher.", pre_done: "Vorlage im Editor. Mit „Auf den Baum“ senden.",
     more: "Pinsel & ganzer Baum", looks: "Looks", looks_n: "Looks ({n})", sel_n: "{n} gewählt",
     band: "Band", fill: "Alles füllen", segments: "Segmente", layout_wall: "Wand", layout_line: "Linie",
     storage: "{used} von {max} Plätzen belegt · {free} Bilder frei", storage_one: "Dieses Modell speichert eine Animation",
@@ -145,10 +155,45 @@ function globalFactor(pt, g, k, N) {
   }
 }
 
+// Moving pictures on a flat grid (walls, curtains): which LED's colour sits at this LED in frame k.
+const GRIDS = new WeakMap();
+function gridCache(pts) {
+  let g = GRIDS.get(pts);
+  if (g === undefined) {
+    const base = gridOf(pts);
+    if (base) { const idx = Array.from({ length: base.cols }, () => Array(base.rows).fill(-1)); base.at.forEach(([c, r], i) => { idx[c][r] = i; }); g = { ...base, idx }; } else g = null;
+    GRIDS.set(pts, g);
+  }
+  return g;
+}
+const moves = look => look.global.fx === "slide" || look.global.fx === "rise";
+export function sourceIndex(look, pts, i, k, N) {
+  if (!moves(look)) return i;
+  const g = gridCache(pts); if (!g) return i;
+  const sp = Math.max(1, Math.round(look.global.sp || 1)), [c, r] = g.at[i];
+  const j = look.global.fx === "slide"
+    ? g.idx[(c + Math.floor(k * g.cols * sp / N)) % g.cols][r]
+    : g.idx[c][(r + Math.floor(k * g.rows * sp / N)) % g.rows];
+  return j < 0 ? i : j;   // grid with holes: the LED keeps its own colour
+}
+
 // Color of one LED in frame k (0..N-1) -> [r,g,b] 0..255
 export function ledRGB(look, pts, i, k, N = FRAMES) {
-  const led = look.leds[i], f = ledFactor(i, led, k, N) * globalFactor(pts[i], look.global, k, N);
+  const j = sourceIndex(look, pts, i, k, N), led = look.leds[j], f = ledFactor(j, led, k, N) * globalFactor(pts[i], look.global, k, N);
   return [led.c[0] * f, led.c[1] * f, led.c[2] * f];
+}
+
+// How many frames and at which speed a look is sent to the device (also used by the preview).
+// Static: 2 frames. Sliding/rising pictures without other effects: one frame per step (a 20-column wall = 20 frames).
+export function movieSpec(look, pts) {
+  if (isStatic(look)) return { N: 2, fps: 1 };
+  const g = moves(look) ? gridCache(pts) : null;
+  if (g) {
+    const steps = look.global.fx === "slide" ? g.cols : g.rows;
+    if (look.leds.every(l => l.fx === "none")) return { N: steps, fps: Math.max(2, Math.min(FPS, Math.round(steps / 8))) };
+    return { N: steps * Math.ceil(FRAMES / steps), fps: FPS };  // other effects loop over the same frames: a whole number of steps
+  }
+  return { N: FRAMES, fps: FPS };
 }
 
 // Whole movie as bytes (frames × LEDs × RGB), seamless loop

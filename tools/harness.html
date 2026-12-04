@@ -5,12 +5,15 @@ import "../custom_components/pine_card/www/pine-card.js";
 const P = new URLSearchParams(location.search);
 const calls = []; window.__calls = calls;
 const looks = [];
-const hass = { callWS: async m => { calls.push(m);
-  if (m.type === "pine_card/info") return { entries: [{ entry_id: "e1", title: "Christmas tree", host: "x", leds: 400, turns: 9, bottom_first: true,
-      layout: { synthesized: true, source: "2d", coordinates: [] }, shape: P.get("shape") || "tree", columns: +(P.get("columns") || 20), serpentine: true, multi: true, storage: { used: 17, max: 55, free_frames: 1940 }, looks }] };
+window.__offline = P.get("offline") === "1";
+window.__wrapInfo = (m, r) => { if (window.__offline) r.entries.forEach(e => { e.error = "timeout"; e.layout = null; }); return r; };
+window.__states = { "light.tree": { state: "on" } };
+const hass = { get states() { return window.__states; }, callWS: async m => { calls.push(m);
+  if (m.type === "pine_card/info") return window.__wrapInfo(m, { entries: [{ entry_id: "e1", title: "Christmas tree", host: "x", leds: 400, turns: 9, bottom_first: true,
+      layout: { synthesized: true, source: "2d", coordinates: [] }, shape: P.get("shape") || "tree", columns: +(P.get("columns") || 20), serpentine: true, multi: true, storage: { used: 17, max: 55, free_frames: 1940 }, looks }] });
   if (m.type === "pine_card/look_save") { const l = { ...m.look, id: "L1" }; looks.splice(0, looks.length, l); return l; }
   if (m.type === "pine_card/apply") return { id: 16, unique_id: "U" };
   return true; } };
-const c = document.createElement("pine-card"); c.setConfig({ title: "Christmas tree" }); document.body.appendChild(c); c.hass = hass; window.card = c;
+const c = document.createElement("pine-card"); c.setConfig({ title: "Christmas tree", ...(P.get("hide") === "1" ? { hide_when_offline: true } : {}), ...(P.get("ent") ? { offline_entity: P.get("ent") } : {}) }); document.body.appendChild(c); c.hass = hass; window.card = c;
 if (P.get("tool")) setTimeout(() => { c.s.tool = P.get("tool"); c._ui(); }, 800);
 </script>

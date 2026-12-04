@@ -18,12 +18,65 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
 from .client import TwinklyClient, TwinklyError
-from .const import (CARD_URL, CONF_BOTTOM_FIRST, CONF_COLUMNS, CONF_HOST, CONF_SERPENTINE, CONF_SHAPE, CONF_TURNS, DEFAULT_TURNS, DOMAIN,
-                    MOVIE_PREFIX, STORE_KEY, STORE_VERSION)
+from .const import (
+    CARD_URL,
+    CONF_BOTTOM_FIRST,
+    CONF_COLUMNS,
+    CONF_HOST,
+    CONF_SERPENTINE,
+    CONF_SHAPE,
+    CONF_TURNS,
+    DEFAULT_TURNS,
+    DOMAIN,
+    MOVIE_PREFIX,
+    STORE_KEY,
+    STORE_VERSION,
+)
 
 _LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-VERSION = "0.2.0"
+VERSION = "0.3.0"
+FX_IDS = {"none", "breathe", "twinkle", "flicker"}
+GLOBAL_FX_IDS = {"none", "up", "down", "spin", "slide", "rise"}
+MAX_LEDS = 2000
+MAX_FRAMES = 2000
+MAX_LOOKS = 200
+
+
+def _bad(msg: str) -> ValueError:
+    return ValueError(msg)
+
+
+def _clean_look(look: dict, leds_expected: int) -> dict:
+    """Keeps only what a look consists of and checks it, so a bad client can never store or upload junk."""
+    items = look.get("leds")
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_LEDS or (leds_expected and len(items) != leds_expected):
+        raise _bad("Look has the wrong number of LEDs")
+    out = []
+    for l in items:
+        c, fx, sp = (l or {}).get("c"), (l or {}).get("fx", "none"), (l or {}).get("sp", 1)
+        if not (isinstance(c, list) and len(c) == 3 and all(isinstance(v, (int, float)) and 0 <= v <= 255 for v in c)):
+            raise _bad("Invalid LED colour")
+        if fx not in FX_IDS or not isinstance(sp, (int, float)) or not 0 < sp <= 8:
+            raise _bad("Invalid LED effect")
+        out.append({"c": [round(v) for v in c], "fx": fx, "sp": sp})
+    g = look.get("global") or {}
+    if g.get("fx", "none") not in GLOBAL_FX_IDS or not isinstance(g.get("sp", 1), (int, float)) or not 0 < g.get("sp", 1) <= 8:
+        raise _bad("Invalid global effect")
+    clean = {"n": len(out), "leds": out, "global": {"fx": g.get("fx", "none"), "sp": g.get("sp", 1)}}
+    for k in ("id", "name", "movie_id", "unique_id"):
+        if k in look:
+            clean[k] = look[k]
+    return clean
+
+
+def _check_upload(raw: bytes, leds: int, frames: int, fps: float, leds_expected: int) -> None:
+    if not 1 <= leds <= MAX_LEDS or (leds_expected and leds != leds_expected):
+        raise _bad("Wrong number of LEDs for this device")
+    if not 1 <= frames <= MAX_FRAMES or not 0.1 <= fps <= 60:
+        raise _bad("Invalid frame count or speed")
+    if len(raw) != leds * frames * 3:
+        raise _bad("Frame data does not match LEDs x frames x 3")
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -146,7 +199,9 @@ async def ws_apply(hass, connection, msg):
     try:
         client = _client(hass, msg["entry_id"])
         raw = base64.b64decode(msg["frames"], validate=True)
-        name = (MOVIE_PREFIX + msg["name"].strip())[:32]
+        entry = hass.config_entries.async_get_entry(msg["entry_id"])
+        _check_upload(raw, msg["leds"], msg["frames_number"], msg["fps"], (entry.data.get("leds", 0) if entry else 0))
+        name = (MOVIE_PREFIX + "".join(ch for ch in msg["name"].strip() if ch.isprintable()))[:32]
         data = await _data(hass)
         looks = data["looks"].get(msg["entry_id"], [])
         mine = next((x for x in looks if x["id"] == msg.get("look_id")), None)
@@ -172,10 +227,18 @@ async def ws_apply(hass, connection, msg):
 async def ws_look_save(hass, connection, msg):
     data = await _data(hass)
     looks = data["looks"].setdefault(msg["entry_id"], [])
-    look = msg["look"]
-    name = str(look.get("name", "")).strip()
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    try:
+        look = _clean_look(msg["look"], entry.data.get("leds", 0) if entry else 0)
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_look", str(err))
+        return
+    name = "".join(ch for ch in str(look.get("name", "")).strip() if ch.isprintable())
     if not name or len(name) > 24:
         connection.send_error(msg["id"], "invalid_name", "Name: 1–24 characters")
+        return
+    if len(looks) >= MAX_LOOKS and not any(x["id"] == look.get("id") for x in looks):
+        connection.send_error(msg["id"], "too_many_looks", f"At most {MAX_LOOKS} looks")
         return
     look["name"] = name
     if any(x["name"].lower() == name.lower() and x["id"] != look.get("id") for x in looks):

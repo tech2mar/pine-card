@@ -14,6 +14,10 @@ async def run(port):
         r2 = await c.upload_movie("Pine Test", bytes([0, 255, 0] * 400 * n), 400, n, fps)   # same name -> replaced
         names = [m["name"] for m in (await c.movies())["movies"]]; assert names == ["Pine Test"], names
         await c.play_movie(r2["id"], r2["unique_id"])
+        await c.delete_movie(r2["id"])   # the movie is playing: a real device answers code 1102, the client switches off first and retries
+        assert (await c.movies())["movies"] == []
+        r2 = await c.upload_movie("Pine Test", bytes([0, 255, 0] * 400 * n), 400, n, fps)
+        await c.play_movie(r2["id"], r2["unique_id"])
         try: await c.upload_movie("x", b"abc", 400, 2, 1); raise SystemExit("wrong size should have failed")
         except client.TwinklyError: pass
         # older device (no /movies, a single movie)

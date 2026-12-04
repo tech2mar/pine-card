@@ -84,7 +84,14 @@ class TwinklyClient:
         return await self._raw("GET", "/movies")
 
     async def delete_movie(self, movie_id: int) -> None:
-        await self._raw("DELETE", f"/movies/{movie_id}")
+        try:
+            await self._raw("DELETE", f"/movies/{movie_id}")
+        except TwinklyError as err:
+            if "Code 1102" not in str(err):
+                raise
+            # The device refuses to delete the movie it is playing (seen on a real tree): switch it off first.
+            await self.set_mode("off")
+            await self._raw("DELETE", f"/movies/{movie_id}")
 
     async def set_mode(self, mode: str) -> None:
         await self._raw("POST", "/led/mode", json={"mode": mode})

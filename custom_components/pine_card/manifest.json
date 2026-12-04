@@ -1,13 +1,28 @@
 {
   "domain": "pine_card",
   "name": "Pine Card",
-  "codeowners": ["@tech2mar"],
+  "codeowners": [
+    "@tech2mar"
+  ],
   "config_flow": true,
-  "dependencies": ["http", "frontend", "websocket_api"],
+  "dependencies": [
+    "http",
+    "frontend",
+    "websocket_api",
+    "network"
+  ],
+  "dhcp": [
+    {
+      "hostname": "twinkly_*"
+    },
+    {
+      "hostname": "twinkly-*"
+    }
+  ],
   "documentation": "https://github.com/tech2mar/pine-card",
   "integration_type": "service",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/tech2mar/pine-card/issues",
   "requirements": [],
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

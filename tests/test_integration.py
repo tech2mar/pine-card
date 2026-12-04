@@ -71,6 +71,11 @@ class FakeClient:
         return {"id": m["id"], "unique_id": m["unique_id"]}
 
 
+def lk(name="Look", **extra):
+    """A valid look as the card sends it."""
+    return {"name": name, "n": N, "leds": [{"c": [255, 170, 60], "fx": "none", "sp": 1} for _ in range(N)], "global": {"fx": "none", "sp": 1}, **extra}
+
+
 def frames(n=N, k=2):
     return base64.b64encode(bytes([1, 2, 3]) * n * k).decode()
 
@@ -110,11 +115,11 @@ async def test_info_tree_offline(setup):
 
 async def test_look_lifecycle(setup, hass):
     entry, ws, fake = setup
-    a = (await call(ws, "look_save", entry_id=entry.entry_id, look={"name": "Alpha", "data": {"x": 1}}))["result"]
+    a = (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("Alpha")))["result"]
     assert a["id"] and a["name"] == "Alpha"
-    assert (await call(ws, "look_save", entry_id=entry.entry_id, look={"name": "alpha", "data": {}}))["error"]["code"] == "duplicate_name"
-    assert (await call(ws, "look_save", entry_id=entry.entry_id, look={"name": "  ", "data": {}}))["error"]["code"] == "invalid_name"
-    assert (await call(ws, "look_save", entry_id=entry.entry_id, look={"name": "x" * 25, "data": {}}))["error"]["code"] == "invalid_name"
+    assert (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("alpha")))["error"]["code"] == "duplicate_name"
+    assert (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("  ")))["error"]["code"] == "invalid_name"
+    assert (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("x" * 25)))["error"]["code"] == "invalid_name"
     assert "never" in (await call(ws, "look_play", entry_id=entry.entry_id, look_id=a["id"]))["error"]["message"]
 
     r = await call(ws, "apply", entry_id=entry.entry_id, name="Alpha", frames=frames(), leds=N, frames_number=2, fps=1.0, look_id=a["id"])
@@ -122,7 +127,7 @@ async def test_look_lifecycle(setup, hass):
     assert (await call(ws, "look_play", entry_id=entry.entry_id, look_id=a["id"]))["success"]
 
     # Rename -> the old movie disappears on the next upload
-    b = (await call(ws, "look_save", entry_id=entry.entry_id, look={"id": a["id"], "name": "Beta", "data": {}}))["result"]
+    b = (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("Beta", id=a["id"])))["result"]
     assert b["movie_id"] == r["result"]["id"]
     await call(ws, "apply", entry_id=entry.entry_id, name="Beta", frames=frames(), leds=N, frames_number=2, fps=1.0, look_id=a["id"])
     assert [m["name"] for m in fake.movies_] == ["Pine Beta"]
@@ -143,7 +148,7 @@ async def test_look_lifecycle(setup, hass):
 
 
 @pytest.mark.parametrize("kw,text", [
-    ({"frames": frames(399)}, "Movie size"),
+    ({"frames": frames(399)}, "Frame data"),
     ({"frames": "@@@@"}, None),
     ({"entry_id": "nope"}, "not set up"),
 ])
@@ -181,9 +186,10 @@ async def test_non_admin_rejected(hass, hass_ws_client, hass_admin_user, hass_re
 
 async def test_config_flow(hass):
     FakeClient.instances.clear()
-    with patch("custom_components.pine_card.TwinklyClient", FakeClient), patch("custom_components.pine_card.config_flow.TwinklyClient", FakeClient):
+    with patch("custom_components.pine_card.TwinklyClient", FakeClient), patch("custom_components.pine_card.config_flow.TwinklyClient", FakeClient), \
+            patch("custom_components.pine_card.config_flow.async_scan", return_value={}):
         r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-        assert r["type"] == "form"
+        assert r["type"] == "form" and r["step_id"] == "manual"
         r = await hass.config_entries.flow.async_configure(r["flow_id"], {"host": " 9.9.9.9 "})
         assert r["type"] == "create_entry" and r["data"]["host"] == "9.9.9.9" and r["data"]["leds"] == N and r["title"] == "Tree"
         r2 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
@@ -195,7 +201,7 @@ async def test_config_flow_unreachable(hass):
     class Down(FakeClient):
         async def gestalt(self):
             raise TwinklyError("gone")
-    with patch("custom_components.pine_card.config_flow.TwinklyClient", Down):
+    with patch("custom_components.pine_card.config_flow.TwinklyClient", Down), patch("custom_components.pine_card.config_flow.async_scan", return_value={}):
         r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
         r = await hass.config_entries.flow.async_configure(r["flow_id"], {"host": "9.9.9.9"})
         assert r["type"] == "form" and r["errors"] == {"base": "cannot_connect"}
@@ -222,7 +228,7 @@ async def test_config_flow_wled_gets_clear_message(hass):
         wled = True
         async def gestalt(self):
             raise TwinklyError("not a Twinkly")
-    with patch("custom_components.pine_card.config_flow.TwinklyClient", W):
+    with patch("custom_components.pine_card.config_flow.TwinklyClient", W), patch("custom_components.pine_card.config_flow.async_scan", return_value={}):
         r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
         r = await hass.config_entries.flow.async_configure(r["flow_id"], {"host": "5.5.5.5"})
         assert r["errors"] == {"base": "wled_not_yet"}
@@ -246,7 +252,7 @@ async def test_legacy_model_reports_single_movie(setup):
     # in this test FakeClient is the same object as in the entry
     e = (await call(ws, "info"))["result"]["entries"][0]
     assert e["multi"] is False
-    a = (await call(ws, "look_save", entry_id=entry.entry_id, look={"name": "Alt", "data": {}}))["result"]
+    a = (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("Alt")))["result"]
     r = await call(ws, "look_play", entry_id=entry.entry_id, look_id=a["id"])
     assert "only one movie" in r["error"]["message"]
 
@@ -271,3 +277,151 @@ async def test_movie_delete_only_pine_movies(setup):
     assert (await call(ws, "movie_delete", entry_id=entry.entry_id, movie_id=2))["success"]
     assert [m["name"] for m in fake.movies_] == ["Glow"]
     assert "not found" in (await call(ws, "movie_delete", entry_id=entry.entry_id, movie_id=99))["error"]["message"]
+
+
+# --- auto discovery (scan, ticking several devices, DHCP address follow-up) ---
+
+class Named(FakeClient):
+    """Gestalt with a real-looking MAC per host so that unique ids match DHCP's spelling."""
+    async def gestalt(self):
+        self._chk()
+        last = int(self.host.split(".")[-1])
+        return {"device_name": f"Twinkly {last}", "number_of_led": N, "mac": f"AA:BB:CC:DD:EE:{last:02X}", "product_code": "TWS400STP"}
+
+
+PATCH_CLIENT = ("custom_components.pine_card.config_flow.TwinklyClient", "custom_components.pine_card.TwinklyClient")
+
+
+async def test_scan_results_can_be_ticked_and_each_becomes_an_entry(hass):
+    found = {"10.0.0.11": "Twinkly_AAA", "10.0.0.12": "Twinkly_BBB", "10.0.0.13": "Twinkly_CCC"}
+    with patch(PATCH_CLIENT[0], Named), patch(PATCH_CLIENT[1], Named), patch("custom_components.pine_card.config_flow.async_scan", return_value=found):
+        r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        assert r["type"] == "form" and r["step_id"] == "pick"
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {"devices": ["10.0.0.11", "10.0.0.13"]})
+        assert r["type"] == "create_entry" and r["data"]["host"] == "10.0.0.11"
+        await hass.async_block_till_done()
+    hosts = sorted(e.data["host"] for e in hass.config_entries.async_entries(DOMAIN))
+    assert hosts == ["10.0.0.11", "10.0.0.13"]  # the 12 was not ticked
+
+
+async def test_scan_hides_devices_that_are_already_set_up(hass):
+    MockConfigEntry(domain=DOMAIN, data={"host": "10.0.0.11"}, unique_id="aa:bb:cc:dd:ee:0b").add_to_hass(hass)
+    with patch("custom_components.pine_card.config_flow.async_scan", return_value={"10.0.0.11": "old", "10.0.0.12": "new"}):
+        r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert r["step_id"] == "pick"
+    opts = [o["value"] for o in r["data_schema"].schema["devices"].config["options"]]
+    assert opts == ["10.0.0.12"]
+
+
+async def test_pick_needs_a_choice_and_accepts_a_typed_address(hass):
+    with patch(PATCH_CLIENT[0], Named), patch(PATCH_CLIENT[1], Named), patch("custom_components.pine_card.config_flow.async_scan", return_value={"10.0.0.11": "x"}):
+        r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {"devices": []})
+        assert r["type"] == "form" and r["errors"] == {"base": "nothing_chosen"}
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {"devices": [], "host": "10.0.0.77"})
+        assert r["type"] == "create_entry" and r["data"]["host"] == "10.0.0.77"
+
+
+async def test_dhcp_moves_a_known_tree_to_its_new_address(hass):
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+    e = MockConfigEntry(domain=DOMAIN, data={"host": "10.0.0.11"}, unique_id="AA:BB:CC:DD:EE:0B")  # older spelling
+    e.add_to_hass(hass)
+    class Same(FakeClient):
+        async def gestalt(self):
+            return {"device_name": "Tree", "number_of_led": N, "mac": "AA:BB:CC:DD:EE:0B"}
+    with patch("custom_components.pine_card.config_flow.TwinklyClient", Same), \
+            patch.object(type(hass.config_entries), "async_schedule_reload") as reload_:
+        r = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "dhcp"}, data=DhcpServiceInfo(ip="10.0.0.99", hostname="twinkly_123456", macaddress="aabbccddee0b"))
+    assert r["type"] == "abort" and r["reason"] == "already_configured"
+    assert e.data["host"] == "10.0.0.99" and e.unique_id == "aa:bb:cc:dd:ee:0b"
+    reload_.assert_called_once_with(e.entry_id)
+
+
+async def test_dhcp_ignores_unknown_devices_quietly(hass):
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+    r = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "dhcp"}, data=DhcpServiceInfo(ip="10.0.0.5", hostname="twinkly_1", macaddress="112233445566"))
+    assert r["type"] == "abort" and r["reason"] == "not_configured"
+    assert not hass.config_entries.async_entries(DOMAIN)
+
+
+# --- hardening: nothing malformed is stored, uploaded or followed ---
+
+@pytest.mark.parametrize("mutate,code", [
+    (lambda l: l.update(leds=l["leds"][:10]), "invalid_look"),                                   # wrong LED count
+    (lambda l: l["leds"][0].update(c=[300, 0, 0]), "invalid_look"),                              # colour out of range
+    (lambda l: l["leds"][0].update(c=[1, 2]), "invalid_look"),
+    (lambda l: l["leds"][0].update(fx="<img src=x onerror=alert(1)>"), "invalid_look"),          # unknown effect
+    (lambda l: l.update(**{"global": {"fx": "explode", "sp": 1}}), "invalid_look"),
+    (lambda l: l["leds"][0].update(sp=99), "invalid_look"),
+])
+async def test_look_save_rejects_malformed_looks(setup, mutate, code):
+    entry, ws, _ = setup
+    look = lk("Bad")
+    mutate(look)
+    assert (await call(ws, "look_save", entry_id=entry.entry_id, look=look))["error"]["code"] == code
+    assert (await call(ws, "info"))["result"]["entries"][0]["looks"] == []
+
+
+async def test_look_save_keeps_only_known_fields_and_cleans_the_name(setup):
+    entry, ws, _ = setup
+    saved = (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("Cl\x00ean", junk={"a": 1}, **{"global": {"fx": "slide", "sp": 2}})))["result"]
+    assert saved["name"] == "Clean" and "junk" not in saved and saved["global"] == {"fx": "slide", "sp": 2}
+
+
+@pytest.mark.parametrize("kw", [
+    {"leds": N + 1},                      # not this device's LED count
+    {"frames_number": 3},                 # data does not match LEDs x frames x 3
+    {"fps": 0.0}, {"fps": 500.0},
+    {"frames_number": 5000},
+])
+async def test_apply_rejects_inconsistent_uploads(setup, kw):
+    entry, ws, fake = setup
+    args = dict(entry_id=entry.entry_id, name="X", frames=frames(), leds=N, frames_number=2, fps=1.0) | kw
+    assert not (await call(ws, "apply", **args))["success"]
+    assert fake.movies_ == []
+
+
+@pytest.mark.parametrize("host", ["10.0.0.1/evil", "evil.com#x", "a b", "user@host", "http://x", "", "-bad.com", "x" * 300])
+async def test_config_flow_rejects_odd_hosts(hass, host):
+    with patch("custom_components.pine_card.config_flow.TwinklyClient", FakeClient), patch("custom_components.pine_card.config_flow.async_scan", return_value={}):
+        r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {"host": host})
+    assert r["type"] == "form" and r["errors"] == {"base": "invalid_host"}
+
+
+@pytest.mark.parametrize("host", ["192.168.1.40", "twinkly-tree.local", "fe80::1", "tree"])
+def test_valid_hosts_are_accepted(host):
+    from custom_components.pine_card.config_flow import _valid_host
+    assert _valid_host(host)
+
+
+async def test_dhcp_does_not_follow_a_different_device(hass):
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+
+    class Other(FakeClient):
+        async def gestalt(self):
+            return {"device_name": "Not ours", "number_of_led": N, "mac": "11:22:33:44:55:66"}
+    e = MockConfigEntry(domain=DOMAIN, data={"host": "10.0.0.11"}, unique_id="aa:bb:cc:dd:ee:0b")
+    e.add_to_hass(hass)
+    with patch("custom_components.pine_card.config_flow.TwinklyClient", Other):
+        r = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "dhcp"}, data=DhcpServiceInfo(ip="10.0.0.66", hostname="twinkly_x", macaddress="aabbccddee0b"))
+    assert r["type"] == "abort" and r["reason"] == "cannot_connect" and e.data["host"] == "10.0.0.11"
+
+
+async def test_dhcp_gives_up_quietly_when_the_new_address_never_answers(hass):
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+
+    class Down(FakeClient):
+        async def gestalt(self):
+            raise TwinklyError("not yet")
+        async def is_wled(self):
+            return False
+    e = MockConfigEntry(domain=DOMAIN, data={"host": "10.0.0.11"}, unique_id="aa:bb:cc:dd:ee:0b")
+    e.add_to_hass(hass)
+    with patch("custom_components.pine_card.config_flow.TwinklyClient", Down), patch("custom_components.pine_card.config_flow.asyncio.sleep", return_value=None) as nap:
+        r = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "dhcp"}, data=DhcpServiceInfo(ip="10.0.0.66", hostname="twinkly_x", macaddress="aabbccddee0b"))
+    assert r["reason"] == "cannot_connect" and e.data["host"] == "10.0.0.11" and nap.call_count == 5

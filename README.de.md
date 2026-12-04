@@ -11,6 +11,8 @@ Die Karte zeigt deinen Baum. LEDs antippen oder bemalen, Farbe und Effekt für g
 
 Ist noch kein Baum eingerichtet, zeigt die Karte eine kurze Anleitung mit Knopf zur Einrichtung.
 
+**Baum nur zur Weihnachtszeit?** Optional, standardmäßig aus. Im Karten-Editor (oder YAML) `hide_when_offline` einschalten: Die Karte verschwindet dann, solange der Baum nicht da ist (im Sommer abgesteckt), und kommt von selbst zurück. Mit `offline_entity` (das Licht des Baums, z. B. aus der Twinkly-Einbindung) liest die Karte nur den Zustand dieser Entität, den Home Assistant ohnehin meldet: keine Abfragen, kein zusätzlicher Netzverkehr, auch für einen Raspberry Pi 3 unbedenklich. Ohne `offline_entity` wird der Baum einmal beim Laden der Karte gefragt und wieder, wenn der Browser-Tab sichtbar wird, nie im Takt. Im Dashboard-Editor wird die Karte immer gezeigt.
+
 ## Bedienen
 - Erst eine Farbe wählen, dann **Malen** (Standard): mit dem Finger malen wie auf einem Bild
 - **Band**: ein Tipp färbt einen ganzen waagrechten Streifen (2–12 Segmente) – z. B. unten Blau, oben Rot

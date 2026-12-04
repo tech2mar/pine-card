@@ -36,7 +36,10 @@ class H(BaseHTTPRequestHandler):
     def do_DELETE(self):
         p = self.path.split("/xled/v1", 1)[-1]; STATE["log"].append(("DELETE", p))
         if not self._auth(): return
-        mid = int(p.rsplit("/", 1)[-1]); STATE["frames"].pop(mid, None); STATE["avail"] += sum(m.get("frames_number", 0) for m in STATE["movies"] if m["id"] == mid); STATE["movies"] = [m for m in STATE["movies"] if m["id"] != mid]; self._send({"code": 1000})
+        mid = int(p.rsplit("/", 1)[-1])
+        if STATE.get("current") == mid and STATE.get("mode") == "movie":   # real devices refuse to delete the movie they are playing
+            return self._send({"code": 1102})
+        STATE["frames"].pop(mid, None); STATE["avail"] += sum(m.get("frames_number", 0) for m in STATE["movies"] if m["id"] == mid); STATE["movies"] = [m for m in STATE["movies"] if m["id"] != mid]; self._send({"code": 1000})
 
     def do_POST(self):
         p = self.path.split("/xled/v1", 1)[-1]; raw = self._body(); STATE["log"].append(("POST", p))

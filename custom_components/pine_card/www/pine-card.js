@@ -1,4 +1,5 @@
-import { pickBand, makeT, FX, GLOBAL_FX, FRAMES, FPS, buildLayout, newLook, ledRGB, renderMovie, isStatic, toBase64, project, pick } from "./pine-core.js";
+import { PICTURES, SCHEMES, EMOJI_FAVORITES, isFlat, applyPicture, applyScheme, applyEmojiPixels, emojiSide } from "./pine-presets.js";
+import { pickBand, makeT, FX, GLOBAL_FX, FRAMES, FPS, buildLayout, newLook, ledRGB, renderMovie, movieSpec, isStatic, toBase64, project, pick } from "./pine-core.js";
 
 const SWATCHES = ["#ff3b30", "#ff9500", "#ffcc00", "#ffd9a0", "#34c759", "#00c7be", "#32ade6", "#5856d6", "#af52de", "#ff2d92", "#ffffff", "#c8102e"];
 const ic = (mdi, fallback) => (customElements.get("ha-icon") ? `<ha-icon icon="${mdi}"></ha-icon>` : `<b style="font-weight:400">${fallback}</b>`);
@@ -76,11 +77,20 @@ button#save { height:var(--feature-h); border:0; border-radius:var(--feature-r);
 .status { font-size:12px; color:var(--secondary-text-color); min-height:16px; padding:0 2px; }
 .err { color:var(--error-color,#f44); }
 .hint { font-size:12px; color:var(--secondary-text-color); }
+.pregrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:6px; }
+.pre { height:var(--feature-h); border:0; border-radius:var(--feature-r); background:rgba(127,127,127,0.12); color:var(--primary-text-color); font:inherit; font-size:13px; cursor:pointer; display:flex; align-items:center; gap:6px; padding:0 10px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.pre:hover { background:rgba(127,127,127,0.2); }
+.pre .pg { font-size:18px; }
+.emofav { grid-template-columns:repeat(auto-fill,minmax(44px,1fr)); }
+.emofav .pre { justify-content:center; padding:0; font-size:22px; }
 .membar { position:relative; height:14px; border-radius:7px; background:rgba(127,127,127,0.18); overflow:hidden; margin-top:4px; }
 .memfill { position:absolute; left:0; top:0; bottom:0; background:rgb(var(--fc)); border-radius:7px; }
 .memneed { position:absolute; top:0; bottom:0; background:repeating-linear-gradient(45deg, rgba(var(--fc),.55) 0 4px, rgba(var(--fc),.2) 4px 8px); }
 .memneed.over { background:repeating-linear-gradient(45deg, var(--error-color,#f44) 0 4px, rgba(255,68,68,.3) 4px 8px); }
 `;
+
+// Names come from the device and from stored looks: never put them into HTML unescaped.
+const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 class PineCard extends HTMLElement {
   constructor() {
@@ -93,10 +103,46 @@ class PineCard extends HTMLElement {
   getCardSize() { return 12; }
   set hass(h) {
     this._hass = h;
+    if (this.config.offline_entity) this._applyVisibility();
     if (!this._built) { this._built = true; this._build(); this._load(); }
   }
-  disconnectedCallback() { this._stop = true; if (this._ro) this._ro.disconnect(); }
-  connectedCallback() { this._stop = false; if (this._built) { this._loop(); if (this._ro) this._ro.observe(this.shadowRoot.querySelector(".cvwrap")); } }
+  disconnectedCallback() { this._stop = true; document.removeEventListener("visibilitychange", this._onVis); if (this._ro) this._ro.disconnect(); }
+  connectedCallback() {
+    this._stop = false;
+    this._onVis = this._onVis || (() => { if (!document.hidden && this._hiddenNow && !this.config.offline_entity) this._recheck(); });
+    document.addEventListener("visibilitychange", this._onVis);
+    if (this._built) { if (!this._hiddenNow) this._loop(); if (this._ro) this._ro.observe(this.shadowRoot.querySelector(".cvwrap")); }
+  }
+
+  // Seasonal tree (opt-in, hide_when_offline: true): the card disappears while the tree is not there.
+  // With offline_entity (e.g. the tree's light) it only reads that entity's state, which Home Assistant pushes anyway:
+  // no polling, no network traffic. Without it the tree is asked once when the card loads and again when the
+  // browser tab becomes visible, never on a timer. The dashboard editor (preview) always shows the card.
+  set preview(v) { this._preview = !!v; this._applyVisibility(); }
+  _offline() {
+    const ent = this.config.offline_entity;
+    if (ent) { const st = this._hass && this._hass.states && this._hass.states[ent]; return !st || st.state === "unavailable"; }
+    const e = this.entry; return !!(e && e.error);
+  }
+  _applyVisibility() {
+    const hide = this.config.hide_when_offline === true && !this._preview && this._offline();
+    if (hide === !!this._hiddenNow) return;
+    this._hiddenNow = hide;
+    this.style.display = hide ? "none" : "";
+    this.dispatchEvent(new CustomEvent("card-visibility-changed", { detail: { value: !hide }, bubbles: true, composed: true }));
+    if (hide) this._stop = true; else { this._stop = false; if (this._built) this._loop(); }
+  }
+  async _recheck() {
+    try {
+      const r = await this._hass.callWS({ type: "pine_card/info" });
+      const id = this.entry && this.entry.entry_id;
+      const was = this.s.entries.map(e => !!e.error).join();
+      this.s.entries = r.entries;
+      if (id) this.s.idx = Math.max(0, r.entries.findIndex(e => e.entry_id === id));
+      if (this.s.entries.map(e => !!e.error).join() !== was) this._pick();
+      else this._applyVisibility();
+    } catch (e) { /* stay as is */ }
+  }
 
   async _load() {
     try {
@@ -115,7 +161,7 @@ class PineCard extends HTMLElement {
     this.layout = buildLayout(e);
     this.look = newLook(e.leds || this.layout.pts.length, this.s.color);
     this.s.sel = new Set(); this.s.hist = []; this.s.lookId = null; this.s.lookName = "";
-    this._render(); this._loop();
+    this._render(); this._applyVisibility(); if (!this._hiddenNow) this._loop();
   }
   _onboarding() {
     this.style.setProperty("--fc", "255,170,60"); this.style.setProperty("--fc-text", "#1a1a1a");
@@ -143,7 +189,7 @@ class PineCard extends HTMLElement {
     const root = this.shadowRoot;
     root.innerHTML = `<style>${CSS}</style><ha-card><div class="wrap">
       <div class="top"><div class="ico">${ic("mdi:pine-tree", "🌲")}</div>
-        <div class="info"><span class="title">${this.config.title || this.t("title")}</span><span class="sub" id="hint"></span></div>
+        <div class="info"><span class="title">${esc(this.config.title || this.t("title"))}</span><span class="sub" id="hint"></span></div>
         <select id="entry" style="display:none"></select>
         <div class="feature tools"><button class="opt" data-tool="select" title="${this.t("select")}">${ic("mdi:cursor-default-click-outline", "☝️")}</button><button class="opt" data-tool="paint" title="${this.t("paint")}">${ic("mdi:brush", "🖌")}</button><button class="opt" data-tool="band" title="${this.t("band")}">${ic("mdi:reorder-horizontal", "☰")}</button></div></div>
       <div class="cvwrap"><canvas id="cv"></canvas><span class="selinfo"></span></div>
@@ -160,6 +206,13 @@ class PineCard extends HTMLElement {
         <div class="row" style="margin-top:8px"><label class="chk"><input type="checkbox" id="through"> ${this.t("through")}</label></div>
         <div class="feature" id="gfx" style="margin-top:8px"></div>
         <div class="feature slider" style="margin-top:8px"><div class="fill" id="gspfill"></div><span class="lbl">${ic("mdi:speedometer", "⏱")}${this.t("speed")}</span><input type="range" id="gsp" min="1" max="4" value="1" aria-label="${this.t("whole")} ${this.t("speed")}"></div></details>
+      <details id="d_pre"><summary>${ic("mdi:shape-outline", "🎨")}<span>${this.t("presets")}</span></summary>
+        <div id="pre_pics" style="display:none"><div class="hint">${this.t("pre_pictures")}</div><div class="pregrid" id="pregrid_pics" style="margin-top:6px"></div></div>
+        <div id="pre_emoji" style="display:none;margin-top:10px"><div class="hint">${this.t("pre_emoji")}</div>
+          <div class="row" style="margin-top:6px"><input type="text" id="emo" maxlength="12" placeholder="😀"><button id="emo_go" class="ibtn" style="width:auto;padding:0 14px">${this.t("pre_place")}</button></div>
+          <div class="pregrid emofav" id="emofav" style="margin-top:6px"></div></div>
+        <div style="margin-top:10px"><div class="hint">${this.t("pre_schemes")}</div><div class="pregrid" id="pregrid_sch" style="margin-top:6px"></div></div>
+        <div class="hint" style="margin-top:8px">${this.t("pre_note")}</div></details>
       <details id="d_looks"><summary id="looksumrow">${ic("mdi:palette-swatch-variant", "💾")}<span id="looksum">${this.t("looks")}</span></summary>
         <div class="row"><input type="text" id="lname" placeholder="${this.t("lookname")}"><button id="save">${ic("mdi:content-save", "💾")}${this.t("save")}</button></div>
         <div class="looks" id="looks"></div><div class="hint" id="store" style="margin-top:8px"></div></details>
@@ -266,6 +319,8 @@ class PineCard extends HTMLElement {
     this.style.setProperty("--fc", `${cr | 0},${cg | 0},${cb | 0}`);
     this.style.setProperty("--fc-text", lum > 0.6 ? "#1a1a1a" : "#ffffff");
     this._fills();
+    const flat = this.layout && isFlat(this.layout.pts);
+    root.querySelectorAll("[data-g]").forEach(b => { const f = GLOBAL_FX.find(x => x.id === b.dataset.g); b.style.display = f && f.flatOnly && !flat ? "none" : ""; });
     root.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === s.tool));
     root.querySelectorAll("[data-fx]").forEach(b => b.classList.toggle("on", b.dataset.fx === s.fx));
     root.querySelectorAll("[data-g]").forEach(b => b.classList.toggle("on", b.dataset.g === this.look.global.fx));
@@ -283,14 +338,14 @@ class PineCard extends HTMLElement {
     const sel = root.querySelector("#entry");
     const ek = s.entries.map(e => e.entry_id).join() + "|" + s.idx;
     if (ek !== this._ek) { this._ek = ek; sel.style.display = s.entries.length > 1 ? "" : "none";
-      sel.innerHTML = s.entries.map((e, i) => `<option value="${i}" ${i === s.idx ? "selected" : ""}>${e.title}</option>`).join(""); }
+      sel.innerHTML = s.entries.map((e, i) => `<option value="${i}" ${i === s.idx ? "selected" : ""}>${esc(e.title)}</option>`).join(""); }
     const lk = JSON.stringify(((this.entry && this.entry.looks) || []).map(l => [l.id, l.name])) + (this.entry && this.entry.multi);
     if (lk !== this._lk) { this._lk = lk; this._renderLooks(); }
     this._renderMem();
     const n = ((this.entry && this.entry.looks) || []).length;
     root.querySelector("#looksum").textContent = n ? this.t("looks_n", { n }) : this.t("looks");
   }
-  _need() { return isStatic(this.look) ? 2 : FRAMES; }
+  _need() { return movieSpec(this.look, this.layout.pts).N; }
   _renderMem() {
     const r = this.shadowRoot, e = this.entry; if (!e || !r.querySelector("#memline")) return;
     const st = e.storage, need = this._need();
@@ -307,7 +362,7 @@ class PineCard extends HTMLElement {
       this._mk = mk; const box = r.querySelector("#memlist"); box.innerHTML = "";
       (st.movies || []).slice(0, 8).forEach(m => {
         const d = document.createElement("div"); d.className = "look";
-        d.innerHTML = `<span>${m.name}</span><span class="hint" style="flex:none">${m.frames}</span>` + (m.pine ? `<button data-del="${m.id}" title="${this.t("del_tip")}">${ic("mdi:delete-outline", "✕")}</button>` : `<span class="hint" style="flex:none;width:34px;text-align:center" title="${this.t("mem_other")}">${ic("mdi:lock-outline", "🔒")}</span>`);
+        d.innerHTML = `<span>${esc(m.name)}</span><span class="hint" style="flex:none">${m.frames}</span>` + (m.pine ? `<button data-del="${m.id}" title="${this.t("del_tip")}">${ic("mdi:delete-outline", "✕")}</button>` : `<span class="hint" style="flex:none;width:34px;text-align:center" title="${this.t("mem_other")}">${ic("mdi:lock-outline", "🔒")}</span>`);
         d.onclick = async ev => {
           const id = ev.target.closest("[data-del]")?.dataset.del; if (!id || !confirm(this.t("mem_del_q", { n: m.name }))) return;
           try { await this._hass.callWS({ type: "pine_card/movie_delete", entry_id: e.entry_id, movie_id: +id }); await this._refresh(); } catch (err) { this._say(err.message || String(err), true); }
@@ -318,14 +373,14 @@ class PineCard extends HTMLElement {
   }
   async _refresh() {
     const e = this.entry; if (!e) return;
-    try { const r = await this._hass.callWS({ type: "pine_card/info", entry_id: e.entry_id }); Object.assign(e, r.entries[0]); this._lk = null; this._ui(); } catch (err) { /* keep old data */ }
+    try { const r = await this._hass.callWS({ type: "pine_card/info", entry_id: e.entry_id }); Object.assign(e, r.entries[0]); this._lk = null; this._ui(); this._applyVisibility(); } catch (err) { /* keep old data */ }
   }
   _renderLooks() {
     const box = this.shadowRoot.querySelector("#looks"), e = this.entry;
     box.innerHTML = "";
     ((e && e.looks) || []).forEach(l => {
       const d = document.createElement("div"); d.className = "look";
-      d.innerHTML = `<span>${l.name}</span><button data-a="play" title="${this.t("play_tip")}">${ic("mdi:play", "▶")}</button><button data-a="edit" title="${this.t("edit_tip")}">${ic("mdi:pencil", "✎")}</button><button data-a="del" title="${this.t("del_tip")}">${ic("mdi:delete-outline", "✕")}</button>`;
+      d.innerHTML = `<span>${esc(l.name)}</span><button data-a="play" title="${this.t("play_tip")}">${ic("mdi:play", "▶")}</button><button data-a="edit" title="${this.t("edit_tip")}">${ic("mdi:pencil", "✎")}</button><button data-a="del" title="${this.t("del_tip")}">${ic("mdi:delete-outline", "✕")}</button>`;
       d.onclick = async ev => {
         const a = ev.target.closest("[data-a]")?.dataset.a; if (!a) return;
         if (a === "edit") { this.look = JSON.parse(JSON.stringify(l.data)); this.s.lookId = l.id; this.s.lookName = l.name; this.shadowRoot.querySelector("#lname").value = l.name; this.s.sel = new Set(); this._ui(); }
@@ -336,18 +391,56 @@ class PineCard extends HTMLElement {
       box.appendChild(d);
     });
   }
-  _render() { this._ui(); }
+  _render() { this._renderPresets(); this._ui(); }
+
+  _renderPresets() {
+    const root = this.shadowRoot, de = ((this._hass && this._hass.language) || "en").startsWith("de");
+    const btn = (kind, p) => `<button class="pre" data-pre="${kind}:${p.id}" title="${p.name[de ? "de" : "en"]}"><span class="pg">${p.glyph}</span><span>${p.name[de ? "de" : "en"]}</span></button>`;
+    const flat = this.layout && isFlat(this.layout.pts);
+    const pics = root.querySelector("#pre_pics"); if (!pics) return;
+    pics.style.display = flat ? "" : "none";
+    root.querySelector("#pregrid_pics").innerHTML = flat ? PICTURES.map(p => btn("pic", p)).join("") : "";
+    root.querySelector("#pregrid_sch").innerHTML = SCHEMES.map(p => btn("sch", p)).join("");
+    const emo = root.querySelector("#pre_emoji"); emo.style.display = flat ? "" : "none";
+    root.querySelector("#emofav").innerHTML = EMOJI_FAVORITES.map(e => `<button class="pre" data-emo="${e}" title="${e}">${e}</button>`).join("");
+    const place = text => {
+      const first = (typeof Intl !== "undefined" && Intl.Segmenter) ? ([...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text.trim())][0] || {}).segment : [...text.trim()][0];
+      if (!first || !this.layout) return;
+      const side = emojiSide(this.layout.pts), S = 192;
+      const big = document.createElement("canvas"); big.width = big.height = S; const bc = big.getContext("2d");
+      bc.font = `${Math.round(S * 0.78)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Twemoji Mozilla",sans-serif`;
+      bc.textAlign = "center"; bc.textBaseline = "middle"; bc.fillText(first, S / 2, S / 2 + S * 0.04);
+      const small = document.createElement("canvas"); small.width = small.height = side; const sc = small.getContext("2d", { willReadFrequently: true });
+      sc.imageSmoothingEnabled = true; sc.imageSmoothingQuality = "high"; sc.drawImage(big, 0, 0, side, side);
+      this._snap();
+      applyEmojiPixels(sc.getImageData(0, 0, side, side).data, side, this.layout.pts, this.look);
+      this.look.global = { fx: "none", sp: 1 }; this.s.sel = new Set(); this.s.lookId = null;
+      this._ui(); this._say(this.t("pre_done"));
+    };
+    root.querySelector("#emo_go").onclick = () => place(root.querySelector("#emo").value);
+    root.querySelector("#emo").onkeydown = e => { if (e.key === "Enter") place(e.target.value); };
+    root.querySelector("#emofav").onclick = e => { const b = e.target.closest("[data-emo]"); if (b) place(b.dataset.emo); };
+    root.querySelector("#d_pre").onclick = e => {
+      const b = e.target.closest("[data-pre]"); if (!b || !this.layout) return;
+      const [kind, id] = b.dataset.pre.split(":");
+      this._snap();
+      if (kind === "pic") applyPicture(PICTURES.find(p => p.id === id), this.layout.pts, this.look);
+      else applyScheme(SCHEMES.find(p => p.id === id), this.layout.pts, this.look);
+      this.look.global = { fx: "none", sp: 1 }; this.s.sel = new Set(); this.s.lookId = null;
+      this._ui(); this._say(this.t("pre_done"));
+    };
+  }
 
   async _upload(lookId) {
     const e = this.entry; if (!e || this.s.busy) return;
     this.s.busy = true; this._say(this.t("uploading"));
     try {
-      const stat = isStatic(this.look), N = stat ? 2 : FRAMES;
+      const { N, fps } = movieSpec(this.look, this.layout.pts);
       const st = e.storage, mine = (e.looks || []).find(l => l.id === lookId), own = st && (st.movies || []).find(m => m.pine && (m.name === "Pine " + (this.s.lookName || "Editor") || (mine && m.id === mine.movie_id)));
       if (st && st.free_frames != null && N > st.free_frames + (own ? own.frames : 0)) { this._say(this.t("mem_full", { need: N, free: st.free_frames }), true); return; }
       const bytes = renderMovie(this.look, this.layout.pts, N);
       const r = await this._hass.callWS({ type: "pine_card/apply", entry_id: e.entry_id, name: this.s.lookName || "Editor",
-        frames: toBase64(bytes), leds: this.look.n, frames_number: N, fps: stat ? 1 : FPS, ...(lookId ? { look_id: lookId } : {}) });
+        frames: toBase64(bytes), leds: this.look.n, frames_number: N, fps, ...(lookId ? { look_id: lookId } : {}) });
       this._say(this.t("done"));
       this._refresh();
       return r;
@@ -377,14 +470,14 @@ class PineCard extends HTMLElement {
     if (this._running) return; this._running = true; this._t0 = performance.now();
     const tick = now => {
       if (this._stop || !this.isConnected) { this._running = false; return; }
-      const k = Math.floor((now - this._t0) / (1000 / FPS)) % FRAMES;
-      this._draw(k);
+      const spec = movieSpec(this.look, this.layout.pts), k = Math.floor((now - this._t0) / (1000 / spec.fps)) % spec.N;
+      this._draw(k, spec.N);
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   }
 
-  _draw(k) {
+  _draw(k, N = FRAMES) {
     const cv = this.cv, ctx = this.ctx; if (!cv || !this.layout || !this.look) return;
     const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect();
     if (!r.width) return;
@@ -406,7 +499,7 @@ class PineCard extends HTMLElement {
     const base = Math.max(2.2 * dpr, W / 120);
     ctx.globalCompositeOperation = "lighter";
     for (const [i, p] of order) {
-      const c = ledRGB(this.look, pts, i, k), depthK = hasZ ? 0.55 + 0.45 * (p.depth * 0.5 + 0.5) : 1;
+      const c = ledRGB(this.look, pts, i, k, N), depthK = hasZ ? 0.55 + 0.45 * (p.depth * 0.5 + 0.5) : 1;
       const x = W / 2 + p.sx * W * 0.45, y = H * 0.95 - p.sy * H * 0.9, rad = base * depthK;
       const a = hasZ ? (p.depth < -0.05 ? 0.38 : 0.95) : 0.95;
       ctx.fillStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${0.20 * a})`; ctx.beginPath(); ctx.arc(x, y, rad * 2.6, 0, 6.2832); ctx.fill();
@@ -422,6 +515,33 @@ class PineCard extends HTMLElement {
     }
   }
 }
+class PineCardEditor extends HTMLElement {
+  setConfig(c) { this._config = c || {}; this._render(); }
+  set hass(h) { this._hass = h; this._render(); }
+  _render() {
+    if (!this._hass || !this._config) return;
+    if (!this._form) {
+      this._form = document.createElement("ha-form");
+      this._form.computeLabel = f => makeT(this._hass.language)("ed_" + f.name);
+      this._form.addEventListener("value-changed", e => {
+        const config = { ...e.detail.value };
+        for (const k of Object.keys(config)) if (config[k] === "" || config[k] === undefined || (k === "hide_when_offline" && config[k] === false)) delete config[k];
+        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+      });
+      this.appendChild(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.data = this._config;
+    this._form.schema = [
+      { name: "title", selector: { text: {} } },
+      { name: "hide_when_offline", selector: { boolean: {} } },
+      { name: "offline_entity", selector: { entity: { domain: "light" } } },
+    ];
+  }
+}
+customElements.define("pine-card-editor", PineCardEditor);
+PineCard.getConfigElement = () => document.createElement("pine-card-editor");
+PineCard.getStubConfig = () => ({});
 customElements.define("pine-card", PineCard);
 window.customCards = window.customCards || [];
 window.customCards.push({ type: "pine-card", name: "Pine Card", description: "Jede LED des Baums einzeln gestalten" });

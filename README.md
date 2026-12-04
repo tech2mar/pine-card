@@ -40,8 +40,12 @@ Copy `custom_components/pine_card` to `<config>/custom_components/` and restart.
 type: custom:pine-card
 title: Living room tree      # optional
 # entry_id: ...              # optional, only if you have several trees
+# hide_when_offline: true    # optional, off by default (see below)
+# offline_entity: light.tree # optional, the tree's light, see below
 ```
 If no tree is set up yet, the card shows a short guide with a button to the setup.
+
+**Seasonal tree?** Optional, off by default. In the card editor (or YAML) switch on `hide_when_offline`: the card then disappears while the tree is not there (unplugged in summer) and returns by itself. Pick `offline_entity` (the tree's light, e.g. from the Twinkly integration) and the card only reads that entity's state, which Home Assistant pushes anyway – no polling, no extra network traffic, fine for a Raspberry Pi 3. Without `offline_entity` the tree is asked once when the card loads and again when the browser tab becomes visible, never on a timer. In the dashboard editor the card is always shown.
 
 <p align="center"><img src="docs/img/onboarding.png" width="380" alt="Onboarding"></p>
 

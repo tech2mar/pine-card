@@ -1,20 +1,32 @@
 {
   "config": {
     "step": {
-      "user": {
+      "pick": {
+        "title": "Found on your network",
+        "description": "Tick the devices to set up. You can also type an address that was not found.",
+        "data": {
+          "devices": "Devices found",
+          "host": "Other address (optional)"
+        }
+      },
+      "manual": {
         "title": "Pine Card",
-        "description": "IP address of the tree (a fixed address in your router is recommended).",
+        "description": "No Twinkly device was found automatically. Enter its IP address (a fixed address in your router is recommended).",
         "data": {
           "host": "IP address"
         }
       }
     },
     "error": {
-      "cannot_connect": "The tree does not answer.",
-      "wled_not_yet": "This is a WLED device. WLED is not supported yet (planned)."
+      "cannot_connect": "The device does not answer.",
+      "wled_not_yet": "This is a WLED device. WLED is not supported yet (planned).",
+      "nothing_chosen": "Tick at least one device or enter an address.",
+      "invalid_host": "This does not look like an IP address or host name."
     },
     "abort": {
-      "already_configured": "This tree is already set up."
+      "already_configured": "This device is already set up.",
+      "not_configured": "Not set up. Use Add integration to find it.",
+      "cannot_connect": "The device at the new address did not answer or is a different device."
     }
   },
   "options": {
