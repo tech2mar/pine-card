@@ -35,7 +35,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 FX_IDS = {"none", "breathe", "twinkle", "flicker"}
 GLOBAL_FX_IDS = {"none", "up", "down", "spin", "slide", "rise"}
 MAX_LEDS = 2000

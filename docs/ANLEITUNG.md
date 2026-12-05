@@ -24,7 +24,7 @@
 
 Unter dem Baum: **Farben**, **Effekt**, **Tempo**, dann **Auf den Baum**, 🪣 **Füllen** (ganzer Baum) und ↩︎ **Rückgängig**.
 
-**Touch:** Ein Finger auf dem Baum malt – die Seite bewegt sich nicht. Zwei Finger seitwärts drehen den Baum. Zum Scrollen neben dem Baum wischen.
+**Touch:** Ein Finger auf dem Baum malt – die Seite bewegt sich nicht. Zwei Finger seitwärts drehen den Baum. Zwei Finger hoch/runter scrollen die Seite – auch wenn die Karte den ganzen Bildschirm füllt. Wischen neben dem Baum (Kopf, Schieber, Farbleiste) scrollt ebenfalls.
 
 ## Speicher – warum das wichtig ist
 Twinkly-Controller haben festen Speicher für Animationen („Filme“). Beispiel Twinkly Strings 400: **55 Plätze**, **3.382 Bilder** Speicher (ein Bild = eine Farbe für jede LED).

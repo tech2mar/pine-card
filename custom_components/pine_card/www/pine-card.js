@@ -36,7 +36,7 @@ canvas { width:100%; height:420px; touch-action:none; -webkit-user-select:none; 
 .row2 > .feature { flex:1; }
 .sp { flex:none; width:148px; }
 /* Colors */
-.sws { overflow-x:auto; justify-content:flex-start; gap:6px; scrollbar-width:none; padding:5px 6px; }
+.sws { overflow-x:auto; touch-action:pan-x pan-y; justify-content:flex-start; gap:6px; scrollbar-width:none; padding:5px 6px; }
 .sws::-webkit-scrollbar { display:none; }
 .sw { width:30px; height:30px; flex:none; padding:0; border-radius:50%; border:2px solid rgba(255,255,255,0.0); cursor:pointer; box-shadow:inset 0 0 0 1px rgba(0,0,0,.25); }
 .sw.on { border-color:var(--card-background-color,#1c1c1c); box-shadow:0 0 0 2px rgb(var(--fc)); }
@@ -44,7 +44,7 @@ input[type=color] { width:30px; height:30px; flex:none; padding:0; border:0; bor
 input[type=color]::-webkit-color-swatch-wrapper { padding:0; } input[type=color]::-webkit-color-swatch { border:0; border-radius:50%; }
 /* Tile-style sliders */
 .slider { padding:0; position:relative; overflow:hidden; }
-.slider input { -webkit-appearance:none; appearance:none; width:100%; height:100%; margin:0; background:transparent; cursor:pointer; }
+.slider input { touch-action:pan-y; -webkit-appearance:none; appearance:none; width:100%; height:100%; margin:0; background:transparent; cursor:pointer; }
 .slider .fill { position:absolute; left:0; top:0; bottom:0; width:var(--p,0%); background:rgba(var(--fc),0.55); pointer-events:none; border-radius:var(--feature-r) 0 0 var(--feature-r); }
 .slider .lbl { position:absolute; left:14px; top:0; bottom:0; display:flex; align-items:center; gap:6px; font-size:13px; font-weight:500; pointer-events:none; color:var(--primary-text-color); --mdc-icon-size:18px; }
 .slider input::-webkit-slider-thumb { -webkit-appearance:none; width:6px; height:24px; border-radius:3px; background:#fff; box-shadow:0 0 2px rgba(0,0,0,.5); }
@@ -256,22 +256,38 @@ class PineCard extends HTMLElement {
     cv.onpointerup = cv.onpointercancel = e => { if (e.pointerType === "touch") return; this._drag = false; this._ui(true); };
     // Fingers: EVERY touch event on the tree is captured (passive:false + preventDefault),
     // so the page does not scroll or shift, no pull-to-refresh, no magnifier.
-    // 1 finger = paint/select, 2 fingers sideways = rotate the tree.
+    // 1 finger = paint/select, 2 fingers sideways = rotate the tree, 2 fingers up/down = scroll the page.
     const mid = t => (t[0].clientX + t[1].clientX) / 2;
+    const midY = t => (t[0].clientY + t[1].clientY) / 2;
+    // The element that scrolls the dashboard (HA scrolls a container or the window): first scrollable ancestor across shadow roots.
+    const scroller = () => {
+      for (let n = this; n; n = n.parentNode || n.host) {
+        if (n.nodeType !== 1) continue;
+        const o = getComputedStyle(n).overflowY;
+        if ((o === "auto" || o === "scroll") && n.scrollHeight > n.clientHeight + 1) return n;
+      }
+      return document.scrollingElement || document.documentElement;
+    };
     const opt = { passive: false };
     cv.addEventListener("touchstart", e => {
       e.preventDefault();
-      if (e.touches.length === 1) { this._two = null; this._drag = true; this._t0 = performance.now(); this._snap(); this._touch(e.touches[0]); }
+      if (e.touches.length === 1) { this._two = null; this._drag = true; this._t0 = performance.now(); this._sel0 = new Set(this.s.sel); this._snap(); this._touch(e.touches[0]); }
       else if (e.touches.length === 2) {
-        if (this._drag && performance.now() - this._t0 < 300) this._undo();     // second finger right after the first: drop the stroke that just started
-        this._drag = false; this._two = { x: mid(e.touches), rot: this.s.rot };
+        if (this._drag && performance.now() - this._t0 < 300) { this.s.sel = this._sel0 || this.s.sel; this._undo(); }     // second finger right after the first: drop the stroke/selection that just started
+        this._drag = false; this._two = { x: mid(e.touches), y: midY(e.touches), rot: this.s.rot, dir: null, sc: scroller() };
       }
     }, opt);
     cv.addEventListener("touchmove", e => {
       e.preventDefault();
       if (this._two && e.touches.length >= 2) {
-        const w = cv.getBoundingClientRect().width || 1;
-        this._setRot(this._two.rot + (mid(e.touches) - this._two.x) / w * Math.PI * 1.6);
+        const t = this._two, dx = mid(e.touches) - t.x, dy = midY(e.touches) - t.y;
+        // Decide once per gesture: mostly up/down = scroll the page, mostly sideways = rotate the tree.
+        if (!t.dir && Math.hypot(dx, dy) > 10) { t.dir = Math.abs(dy) > Math.abs(dx) ? "y" : "x"; t.ly = midY(e.touches); }
+        if (t.dir === "y") { const y = midY(e.touches); t.sc.scrollBy(0, t.ly - y); t.ly = y; }
+        else if (t.dir === "x") {
+          const w = cv.getBoundingClientRect().width || 1;
+          this._setRot(t.rot + dx / w * Math.PI * 1.6);
+        }
       } else if (this._drag && e.touches.length === 1) this._touch(e.touches[0]);
     }, opt);
     const end = e => { e.preventDefault(); if (e.touches.length === 0) { this._drag = false; this._two = null; this._ui(true); } };
@@ -285,7 +301,7 @@ class PineCard extends HTMLElement {
     const w = this.shadowRoot.querySelector(".cvwrap").clientWidth; if (!w || w === this._w) return;
     this._w = w;
     const scr = Math.max(window.screen?.height || 0, 500);
-    this.cv.style.height = Math.round(Math.min(w * 1.15, scr * 0.52)) + "px";
+    this.cv.style.height = Math.round(Math.min(w * 1.15, scr * 0.45)) + "px";   // leaves room above/below to scroll with one finger
   }
   _setRot(r) {
     const T = Math.PI * 2; this.s.rot = ((r % T) + T) % T;

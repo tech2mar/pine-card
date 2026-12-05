@@ -58,8 +58,9 @@ Everything you need most is on one phone screen: the tree, the colors, the effec
 | **Band** + tap | Colors a whole horizontal segment (choose 2, 3, 4, 6, 8 or 12 segments) |
 | 🪣 **Fill** | Colors every LED |
 | **Select** + tap or drag, then pick a color/effect | Changes only the selected LEDs (All / None / Invert appear here) |
-| One finger on the tree | Works like a trackpad: selects or paints, nothing else moves – no scrolling, no sideways shift, no pull-to-refresh, no magnifier. To scroll the page, swipe next to the tree |
+| One finger on the tree | Works like a trackpad: selects or paints, nothing else moves – no scrolling, no sideways shift, no pull-to-refresh, no magnifier. To scroll the page, use two fingers up/down or swipe next to the tree |
 | Two fingers sideways | Rotate the tree |
+| Two fingers up/down | Scroll the page (also when the card fills the screen) |
 | Slider under the tree | Rotate the tree to reach the back (LEDs behind are dimmed) |
 | **×1 … ×4** | Effect speed |
 | **Brush & whole tree** | Brush size, "through the tree" selection, and a wave that runs over every LED |

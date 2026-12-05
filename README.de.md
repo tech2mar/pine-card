@@ -20,8 +20,9 @@ Ist noch kein Baum eingerichtet, zeigt die Karte eine kurze Anleitung mit Knopf 
 - Keine Tanne? In der Integration unter **Konfigurieren** die Form wählen: Baum, Wand/Vorhang (Raster) oder Linie
 - **Wählen** + tippen oder wischen, dann Farbe/Effekt wählen → ändert nur die gewählten LEDs
 - **Malen** + tippen oder wischen → malt sofort mit Farbe/Effekt
-- Ein Finger auf dem Baum funktioniert wie ein Trackpad: wählt/malt, sonst bewegt sich nichts (kein Scrollen, kein Verschieben, kein Neuladen, keine Lupe). Zum Scrollen neben dem Baum wischen
+- Ein Finger auf dem Baum funktioniert wie ein Trackpad: wählt/malt, sonst bewegt sich nichts (kein Scrollen, kein Verschieben, kein Neuladen, keine Lupe). Zum Scrollen zwei Finger hoch/runter oder neben dem Baum wischen
 - Zwei Finger seitwärts → Baum drehen
+- Zwei Finger hoch/runter → Seite scrollen (auch wenn die Karte den ganzen Bildschirm füllt)
 - Schieber unter dem Baum → Baum drehen (hintere LEDs sind gedimmt)
 - **×1…×4** → Tempo
 - **Pinsel & ganzer Baum** → Pinselgröße, „durch den Baum“, Welle über alle LEDs

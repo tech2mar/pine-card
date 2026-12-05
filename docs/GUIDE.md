@@ -27,7 +27,7 @@ Below the tree: **colors**, **effect**, **speed**, then **Send to tree**, 🪣 *
 ### Touch
 - **One finger on the tree** paints/selects – the page does not move.
 - **Two fingers sideways** rotate the tree. The slider below the tree does the same.
-- To scroll the page, swipe next to the tree.
+- **Two fingers up/down** scroll the page – handy when the card fills the whole screen. Swiping next to the tree (header, sliders, color row) scrolls too.
 
 ## Looks and automations
 - **Save** stores the look in Home Assistant *and* puts it on the tree as a movie.

@@ -44,6 +44,16 @@ const rot1 = await ev(`card.s.rot`);
 check(`two fingers rotate the tree (${rot0.toFixed(2)} → ${rot1.toFixed(2)})`, Math.abs(rot1 - rot0) > 0.3);
 check("two fingers do not paint", await ev(`card.s.sel.size`) === selBefore, `${selBefore} → ${await ev(`card.s.sel.size`)}`);
 check("rotate slider follows", Math.abs(await ev(`+card.shadowRoot.querySelector('#rot').value`) - Math.round(rot1 * 180 / Math.PI)) <= 1);
+// 3b) two fingers up/down scroll the page, do not rotate or paint
+{ const rotA = await ev(`card.s.rot`), selA = await ev(`card.s.sel.size`); r = await R(); const y0 = r.t + r.h * 0.7;
+  await touch("touchStart", [[cx - 50, y0], [cx + 50, y0]]);
+  for (let i = 1; i <= 10; i++) { await touch("touchMove", [[cx - 50, y0 - i * 15], [cx + 50, y0 - i * 15]]); await sleep(16); }
+  await touch("touchEnd", []); await sleep(200);
+  const sy = (await scroll())[1];
+  check(`two fingers up scroll the page (scrollY=${sy})`, sy > 60, sy);
+  check("two fingers up do not rotate", Math.abs(await ev(`card.s.rot`) - rotA) < 0.01);
+  { const sb = await ev(`card.s.sel.size`); check("two fingers up do not paint", sb === selA, `${selA} → ${sb}`); }
+  await ev(`window.scrollTo(0,0); 1`); await sleep(200); }
 // 4) long press selects no text
 await touch("touchStart", [[cx, cy]]); await sleep(900); await touch("touchEnd", []); await sleep(200);
 check("long press selects no text", (await ev(`String(window.getSelection())`)) === "");
@@ -55,5 +65,10 @@ await metrics(520); await sleep(300);
 const hdr = JSON.parse(await ev(`(()=>{const r=card.shadowRoot.querySelector('.top').getBoundingClientRect();return JSON.stringify([r.left+60,r.top+r.height/2])})()`));
 await send("Input.synthesizeScrollGesture", { x: hdr[0], y: hdr[1], yDistance: -250, xDistance: 0, gestureSourceType: "touch", speed: 800 }); await sleep(700);
 check(`swiping on the header scrolls the page (scrollY=${(await scroll())[1]})`, (await scroll())[1] > 60);
+// 7) swiping up/down on the rotate slider scrolls the page too
+await ev(`window.scrollTo(0,0); 1`); await sleep(300);
+const rs = JSON.parse(await ev(`(()=>{const r=card.shadowRoot.querySelector('#rotf').getBoundingClientRect();return JSON.stringify([r.left+r.width/2,r.top+r.height/2])})()`));
+await send("Input.synthesizeScrollGesture", { x: rs[0], y: rs[1], yDistance: -200, xDistance: 0, gestureSourceType: "touch", speed: 800 }); await sleep(700);
+check(`swiping on the rotate slider scrolls the page (scrollY=${(await scroll())[1]})`, (await scroll())[1] > 60);
 console.log(`\n${ok} ok, ${bad} failed`);
 ws.close(); edge.kill(); process.exit(bad ? 1 : 0);
