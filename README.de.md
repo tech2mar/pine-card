@@ -29,3 +29,7 @@ Ist noch kein Baum eingerichtet, zeigt die Karte eine kurze Anleitung mit Knopf 
 - **Auf den Baum** → hochladen und abspielen; **Looks** → Name + Speichern, ▶ spielt später ab. Neuer Name = neuer Look, gleicher Name = aktualisieren
 
 Ausführliche Anleitung: [docs/ANLEITUNG.md](docs/ANLEITUNG.md). Englische Hauptanleitung: [README.md](README.md). Geräte: [docs/DEVICES.md](docs/DEVICES.md).
+
+## Änderungen
+
+Was sich je Version geändert hat und warum: [CHANGELOG.md](CHANGELOG.md) (englisch).

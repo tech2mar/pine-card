@@ -94,6 +94,10 @@ The card renders every LED's color × effect into a seamless 8-second loop (96 f
 - Twinkly devices can hold 55 movies and a limited number of frames. Pine Card tells you when the tree is full.
 - The tree must be reachable from Home Assistant (same network / VLAN).
 
+## Changes
+
+What changed in each version and why: [CHANGELOG.md](CHANGELOG.md).
+
 ## Development
 ```
 node tests/core.test.mjs      # renderer
