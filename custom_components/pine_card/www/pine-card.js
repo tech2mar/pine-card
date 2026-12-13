@@ -8,6 +8,24 @@ const rgb2hex = c => "#" + c.map(v => Math.round(v).toString(16).padStart(2, "0"
 
 const CSS = `
 :host { display:block; --fc: 255,170,60; --fc-text: #1a1a1a; --feature-h: 42px; --feature-r: var(--feature-border-radius, 12px); }
+/* Preview (default): small tree, the page scrolls normally; tap opens the editor full screen in a <dialog> (top layer). */
+:host(.prev) .wrap > :not(.top):not(.cvwrap):not(#qlooks):not(.status) { display:none; }
+:host(.prev) .tools, :host(.prev) #entry, :host(.prev) #close { display:none; }
+:host(:not(.prev)) #open, :host(:not(.prev)) #qlooks, :host(:not(.full)) #close { display:none; }
+:host(.prev) canvas { touch-action:auto; cursor:pointer; }
+.tapme { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); padding:4px 12px; border-radius:14px; background:rgba(0,0,0,.55); color:#fff; font-size:12px; pointer-events:none; white-space:nowrap; display:flex; align-items:center; gap:6px; --mdc-icon-size:16px; }
+:host(:not(.prev)) .tapme { display:none; }
+#qlooks { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; touch-action:pan-x pan-y; }
+#qlooks::-webkit-scrollbar { display:none; }
+#qlooks:empty { display:none; }
+.chip { flex:none; height:36px; border:0; border-radius:18px; padding:0 14px; background:rgba(var(--fc),0.14); color:var(--primary-text-color); font:inherit; font-size:13px; font-weight:500; cursor:pointer; display:flex; align-items:center; gap:6px; --mdc-icon-size:16px; }
+.chip:hover { background:rgba(var(--fc),0.24); }
+.chip.on { background:rgb(var(--fc)); color:var(--fc-text); }
+dialog#dlg { box-sizing:border-box; width:100%; max-width:720px; height:100%; max-height:100%; margin:auto; border:0; border-radius:0;
+  padding:max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); background:var(--card-background-color, var(--ha-card-background, #1c1c1c));
+  color:var(--primary-text-color); overflow-y:auto; overscroll-behavior:contain; -webkit-user-select:none; user-select:none; }
+dialog#dlg::backdrop { background:rgba(0,0,0,.6); }
+@media (min-width:760px) { dialog#dlg { height:auto; max-height:calc(100% - 48px); border-radius:var(--ha-card-border-radius, 12px); } }
 ha-card { padding:10px; overflow:hidden; border-radius:var(--ha-card-border-radius, 12px); overscroll-behavior:contain; -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; }
 input[type=text] { -webkit-user-select:text; user-select:text; }
 .wrap { display:flex; flex-direction:column; gap:10px; }
@@ -22,7 +40,6 @@ select#entry { font:inherit; font-size:12px; border-radius:8px; padding:4px 6px;
 /* Drawing area */
 .cvwrap { position:relative; }
 canvas { width:100%; height:420px; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; border-radius:var(--feature-r); background:radial-gradient(ellipse at 50% 30%, #1d2230, #0b0d12 75%); cursor:crosshair; display:block; }
-.selinfo { display:none; }
 /* Feature bars (like tile features): 42 px, rounded, tinted background */
 .feature { height:var(--feature-h); border-radius:var(--feature-r); background:rgba(var(--fc),0.14); display:flex; align-items:center; gap:4px; padding:4px; box-sizing:border-box; transition:background .3s; }
 .opt { flex:1; height:100%; min-width:0; border:0; border-radius:calc(var(--feature-r) - 4px); background:transparent; color:var(--primary-text-color);
@@ -34,7 +51,6 @@ canvas { width:100%; height:420px; touch-action:none; -webkit-user-select:none; 
 .tools .opt { flex:none; width:36px; padding:0; }
 .row2 { display:flex; gap:8px; }
 .row2 > .feature { flex:1; }
-.sp { flex:none; width:148px; }
 /* Colors */
 .sws { overflow-x:auto; touch-action:pan-x pan-y; justify-content:flex-start; gap:6px; scrollbar-width:none; padding:5px 6px; }
 .sws::-webkit-scrollbar { display:none; }
@@ -46,10 +62,9 @@ input[type=color]::-webkit-color-swatch-wrapper { padding:0; } input[type=color]
 .slider { padding:0; position:relative; overflow:hidden; }
 .slider input { touch-action:pan-y; -webkit-appearance:none; appearance:none; width:100%; height:100%; margin:0; background:transparent; cursor:pointer; }
 .slider .fill { position:absolute; left:0; top:0; bottom:0; width:var(--p,0%); background:rgba(var(--fc),0.55); pointer-events:none; border-radius:var(--feature-r) 0 0 var(--feature-r); }
-.slider .lbl { position:absolute; left:14px; top:0; bottom:0; display:flex; align-items:center; gap:6px; font-size:13px; font-weight:500; pointer-events:none; color:var(--primary-text-color); --mdc-icon-size:18px; }
+.slider .lbl { z-index:1; text-shadow:0 0 3px var(--card-background-color,#1c1c1c), 0 0 6px var(--card-background-color,#1c1c1c); position:absolute; left:14px; top:0; bottom:0; display:flex; align-items:center; gap:6px; font-size:13px; font-weight:500; pointer-events:none; color:var(--primary-text-color); --mdc-icon-size:18px; }
 .slider input::-webkit-slider-thumb { -webkit-appearance:none; width:6px; height:24px; border-radius:3px; background:#fff; box-shadow:0 0 2px rgba(0,0,0,.5); }
 .slider input::-moz-range-thumb { width:6px; height:24px; border:0; border-radius:3px; background:#fff; }
-.rotbar { display:block; }
 /* Actions */
 .actions { display:flex; gap:8px; }
 .main { flex:1; height:var(--feature-h); border:0; border-radius:var(--feature-r); background:rgb(var(--fc)); color:var(--fc-text); font:inherit; font-size:14px; font-weight:600;
@@ -76,7 +91,7 @@ button#save { height:var(--feature-h); border:0; border-radius:var(--feature-r);
 .look button:hover { background:rgba(127,127,127,0.18); }
 .status { font-size:12px; color:var(--secondary-text-color); min-height:16px; padding:0 2px; }
 .err { color:var(--error-color,#f44); }
-.hint { font-size:12px; color:var(--secondary-text-color); }
+.hint { font-size:12px; color:var(--secondary-text-color); --mdc-icon-size:14px; }
 .pregrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:6px; }
 .pre { height:var(--feature-h); border:0; border-radius:var(--feature-r); background:rgba(127,127,127,0.12); color:var(--primary-text-color); font:inherit; font-size:13px; cursor:pointer; display:flex; align-items:center; gap:6px; padding:0 10px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .pre:hover { background:rgba(127,127,127,0.2); }
@@ -96,22 +111,38 @@ class PineCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.s = { entries: [], idx: 0, tool: "paint", seg: 4, brush: 0.09, rot: 0, sel: new Set(), color: [255, 170, 60], fx: "none", sp: 1, through: false, hist: [], status: "", err: false, k: 0, lookName: "", lookId: null, busy: false };
+    this.s = { entries: [], idx: 0, tool: "paint", seg: 4, brush: 0.09, rot: 0, color: [255, 170, 60], fx: "none", sp: 1, hist: [], status: "", err: false, k: 0, lookName: "", lookId: null, busy: false };
     this._built = false;
   }
-  setConfig(c) { this.config = c || {}; }
-  getCardSize() { return 12; }
+  setConfig(c) { this.config = c || {}; this._mode(); }
+  getCardSize() { return this.config.inline ? 12 : 5; }
+  // Preview unless the card is set to "inline" (old behaviour: everything inside the card) or the editor is open full screen.
+  _mode() { const prev = !this.config.inline && !this._full; this.classList.toggle("prev", prev); this.classList.toggle("full", !!this._full); }
+  _open() {
+    if (this._full || this.config.inline || !this._built) return;
+    const dlg = this.shadowRoot.querySelector("#dlg"), wrap = this.shadowRoot.querySelector(".wrap");
+    if (!dlg || !wrap || typeof dlg.showModal !== "function") return;
+    this._full = true; dlg.appendChild(wrap); this._mode(); dlg.showModal(); dlg.scrollTop = 0;
+    this._w = 0; this._size(); this._ui();
+  }
+  _close() {
+    if (!this._full) return;
+    const dlg = this.shadowRoot.querySelector("#dlg"), wrap = this.shadowRoot.querySelector(".wrap");
+    this._full = false; this._drag = false; this._two = null;
+    this.shadowRoot.querySelector("ha-card").appendChild(wrap); if (dlg.open) dlg.close(); this._mode();
+    this._w = 0; this._size(); this._ui();
+  }
   set hass(h) {
     this._hass = h;
     if (this.config.offline_entity) this._applyVisibility();
     if (!this._built) { this._built = true; this._build(); this._load(); }
   }
-  disconnectedCallback() { this._stop = true; document.removeEventListener("visibilitychange", this._onVis); if (this._ro) this._ro.disconnect(); }
+  disconnectedCallback() { this._close(); this._stop = true; document.removeEventListener("visibilitychange", this._onVis); if (this._ro) this._ro.disconnect(); if (this._io) this._io.disconnect(); }
   connectedCallback() {
     this._stop = false;
     this._onVis = this._onVis || (() => { if (!document.hidden && this._hiddenNow && !this.config.offline_entity) this._recheck(); });
     document.addEventListener("visibilitychange", this._onVis);
-    if (this._built) { if (!this._hiddenNow) this._loop(); if (this._ro) this._ro.observe(this.shadowRoot.querySelector(".cvwrap")); }
+    if (this._built) { if (!this._hiddenNow) this._loop(); if (this._ro) this._ro.observe(this.shadowRoot.querySelector(".cvwrap")); if (this._io) this._io.observe(this.cv); }
   }
 
   // Seasonal tree (opt-in, hide_when_offline: true): the card disappears while the tree is not there.
@@ -130,7 +161,7 @@ class PineCard extends HTMLElement {
     this._hiddenNow = hide;
     this.style.display = hide ? "none" : "";
     this.dispatchEvent(new CustomEvent("card-visibility-changed", { detail: { value: !hide }, bubbles: true, composed: true }));
-    if (hide) this._stop = true; else { this._stop = false; if (this._built) this._loop(); }
+    if (hide) this._stop = true; else { this._stop = false; if (this._built) this._kick(); }
   }
   async _recheck() {
     try {
@@ -160,8 +191,40 @@ class PineCard extends HTMLElement {
     if (e.error) this._say(e.error, true); else if (e.multi === false) this._say(this.t("legacy"));
     this.layout = buildLayout(e);
     this.look = newLook(e.leds || this.layout.pts.length, this.s.color);
-    this.s.sel = new Set(); this.s.hist = []; this.s.lookId = null; this.s.lookName = "";
-    this._render(); this._applyVisibility(); if (!this._hiddenNow) this._loop();
+    this.s.hist = []; this.s.lookId = null; this.s.lookName = "";
+    this._restore(e);
+    this._w = 0; if (this.cv) this._size();      // the height depends on the shape (tree or wall)
+    this._render(); this._applyVisibility(); if (!this._hiddenNow) this._kick();
+  }
+  // Open with what the tree shows: a saved look that is playing, else the look last sent from any device.
+  _same(a, b) { return !!(a && b && a.movie_id != null && a.movie_id === b.movie_id && (!a.unique_id || !b.unique_id || a.unique_id === b.unique_id)); }
+  _playingLook(e = this.entry) {
+    const cur = e && e.current; if (!cur || cur.mode !== "movie") return null;
+    return ((e.looks) || []).find(l => this._same(l, cur)) || null;
+  }
+  _restore(e) {
+    const ok = d => d && Array.isArray(d.leds) && d.leds.length === this.look.n;
+    const l = this._playingLook(e), last = e.last;
+    if (l && ok(l.data)) { this.look = JSON.parse(JSON.stringify(l.data)); this.s.lookId = l.id; this.s.lookName = l.name; }
+    else if (last && ok(last.look)) {
+      this.look = JSON.parse(JSON.stringify(last.look));
+      const saved = ((e.looks) || []).find(x => x.id === last.look_id);
+      if (saved) { this.s.lookId = saved.id; this.s.lookName = saved.name; } else if (last.name && last.name !== "Editor") this.s.lookName = last.name;
+    }
+    if (!this.look.global) this.look.global = { fx: "none", sp: 1 };
+    const ln = this.shadowRoot.querySelector("#lname"); if (ln) ln.value = this.s.lookName || "";
+  }
+  // One line for the preview: what the tree is doing right now.
+  _onTree() {
+    const e = this.entry, cur = e && e.current; if (!cur || !cur.mode) return "";
+    if (cur.mode === "off") return this.t("tree_off");
+    if (cur.mode === "movie") {
+      const l = this._playingLook(e), n = l ? l.name : String(cur.name || "").replace(/^Pine /, "");
+      return n && n !== "Editor" ? this.t("on_tree", { n }) : this.t("on_tree_pine");
+    }
+    if (cur.mode === "color") return this.t("tree_color");
+    if (cur.mode === "playlist") return this.t("tree_playlist");
+    return this.t("tree_app");
   }
   _onboarding() {
     this.style.setProperty("--fc", "255,170,60"); this.style.setProperty("--fc-text", "#1a1a1a");
@@ -191,21 +254,21 @@ class PineCard extends HTMLElement {
       <div class="top"><div class="ico">${ic("mdi:pine-tree", "🌲")}</div>
         <div class="info"><span class="title">${esc(this.config.title || this.t("title"))}</span><span class="sub" id="hint"></span></div>
         <select id="entry" style="display:none"></select>
-        <div class="feature tools"><button class="opt" data-tool="select" title="${this.t("select")}">${ic("mdi:cursor-default-click-outline", "☝️")}</button><button class="opt" data-tool="paint" title="${this.t("paint")}">${ic("mdi:brush", "🖌")}</button><button class="opt" data-tool="band" title="${this.t("band")}">${ic("mdi:reorder-horizontal", "☰")}</button></div></div>
-      <div class="cvwrap"><canvas id="cv"></canvas><span class="selinfo"></span></div>
+        <button class="ibtn" id="open" title="${this.t("open")}" aria-label="${this.t("open")}">${ic("mdi:pencil", "✎")}</button>
+        <div class="feature tools"><button class="opt" data-tool="paint" title="${this.t("paint")}">${ic("mdi:brush", "🖌")}</button><button class="opt" data-tool="band" title="${this.t("band")}">${ic("mdi:reorder-horizontal", "☰")}</button></div>
+        <button class="ibtn" id="close" title="${this.t("close")}" aria-label="${this.t("close")}">${ic("mdi:close", "✕")}</button></div>
+      <div class="cvwrap"><canvas id="cv"></canvas><span class="tapme">${ic("mdi:gesture-tap", "👆")}${this.t("tap_edit")}</span></div>
+      <div id="qlooks"></div>
       <div class="feature" id="segf" style="display:none"></div>
-      <div class="feature slider rotbar" id="rotf"><div class="fill"></div><span class="lbl">${ic("mdi:rotate-3d-variant", "⟳")}${this.t("rotate")}</span><input type="range" id="rot" min="0" max="360" value="0" aria-label="${this.t("rotate")}"></div>
+      <div class="feature slider" id="rotf"><div class="fill"></div><span class="lbl">${ic("mdi:rotate-3d-variant", "⟳")}${this.t("rotate")}</span><input type="range" id="rot" min="0" max="360" value="0" aria-label="${this.t("rotate")}"></div>
       <div class="feature sws" id="sw"><input type="color" id="col" title="${this.t("color")}"></div>
-      <div class="feature" id="fx"></div>
-      <div class="feature" id="spseg"></div>
+      <div class="feature" id="fx" title="${this.t("effect")}"></div>
+      <div class="feature" id="gfx" title="${this.t("move")}"></div>
+      <div class="row2"><div class="feature slider" id="spf"><div class="fill"></div><span class="lbl">${ic("mdi:speedometer", "⏱")}${this.t("speed")}</span><input type="range" id="sp" min="1" max="4" value="1" aria-label="${this.t("speed")}"></div>
+        <div class="feature slider" id="brushf"><div class="fill"></div><span class="lbl">${ic("mdi:brush-variant", "🖌")}${this.t("brush")}</span><input type="range" id="brush" min="2" max="30" value="9" aria-label="${this.t("brush")}"></div></div>
       <div class="actions"><button class="main" id="apply">${ic("mdi:pine-tree", "✨")}<span>${this.t("apply")}</span></button>
-        <button class="ibtn" id="fill" title="${this.t("fill")}">${ic("mdi:format-color-fill", "🪣")}</button><button class="ibtn" id="undo" title="Undo">${ic("mdi:undo", "↩︎")}</button><span id="selbtns" style="display:contents"><button class="ibtn" id="all" title="${this.t("all")}">${ic("mdi:select-all", "▣")}</button><button class="ibtn" id="none" title="${this.t("none")}">${ic("mdi:select-off", "□")}</button><button class="ibtn" id="inv" title="${this.t("invert")}">${ic("mdi:select-compare", "◩")}</button></span></div>
+        <button class="ibtn" id="fill" title="${this.t("fill")}">${ic("mdi:format-color-fill", "🪣")}</button><button class="ibtn" id="undo" title="Undo">${ic("mdi:undo", "↩︎")}</button></div>
       <div class="status"></div>
-      <details id="d_more"><summary>${ic("mdi:tune-variant", "⚙️")}${this.t("more")}</summary>
-        <div class="feature slider"><div class="fill" id="brushfill"></div><span class="lbl">${ic("mdi:brush-variant", "🖌")}${this.t("brush")}</span><input type="range" id="brush" min="2" max="30" value="9" aria-label="${this.t("brush")}"></div>
-        <div class="row" style="margin-top:8px"><label class="chk"><input type="checkbox" id="through"> ${this.t("through")}</label></div>
-        <div class="feature" id="gfx" style="margin-top:8px"></div>
-        <div class="feature slider" style="margin-top:8px"><div class="fill" id="gspfill"></div><span class="lbl">${ic("mdi:speedometer", "⏱")}${this.t("speed")}</span><input type="range" id="gsp" min="1" max="4" value="1" aria-label="${this.t("whole")} ${this.t("speed")}"></div></details>
       <details id="d_pre"><summary>${ic("mdi:shape-outline", "🎨")}<span>${this.t("presets")}</span></summary>
         <div id="pre_pics" style="display:none"><div class="hint">${this.t("pre_pictures")}</div><div class="pregrid" id="pregrid_pics" style="margin-top:6px"></div></div>
         <div id="pre_emoji" style="display:none;margin-top:10px"><div class="hint">${this.t("pre_emoji")}</div>
@@ -215,12 +278,12 @@ class PineCard extends HTMLElement {
         <div class="hint" style="margin-top:8px">${this.t("pre_note")}</div></details>
       <details id="d_looks"><summary id="looksumrow">${ic("mdi:palette-swatch-variant", "💾")}<span id="looksum">${this.t("looks")}</span></summary>
         <div class="row"><input type="text" id="lname" placeholder="${this.t("lookname")}"><button id="save">${ic("mdi:content-save", "💾")}${this.t("save")}</button></div>
-        <div class="looks" id="looks"></div><div class="hint" id="store" style="margin-top:8px"></div></details>
-      <details id="d_mem"><summary>${ic("mdi:memory", "▦")}<span>${this.t("memory")}</span></summary>
+        <div class="looks" id="looks"></div>
+        <div class="hint" style="margin-top:12px">${ic("mdi:memory", "▦")} ${this.t("memory")}</div>
         <div class="membar"><div class="memfill" id="memfill"></div><div class="memneed" id="memneed"></div></div>
         <div class="hint" id="memline" style="margin-top:6px"></div><div class="hint" id="memlook"></div>
         <div class="hint" id="memdev" style="margin-top:2px"></div>
-        <div class="hint" style="margin-top:10px">${this.t("mem_big")}</div><div class="looks" id="memlist"></div></details></div></ha-card>`;
+        <div class="hint" style="margin-top:10px">${this.t("mem_big")}</div><div class="looks" id="memlist"></div></details></div></ha-card><dialog id="dlg" aria-label="${esc(this.config.title || this.t("title"))}"></dialog>`;
     const $ = s => root.querySelector(s);
     this.cv = $("#cv"); this.ctx = this.cv.getContext("2d");
     const sw = $("#sw");
@@ -231,29 +294,41 @@ class PineCard extends HTMLElement {
     fx.onclick = e => { const id = e.target.closest("[data-fx]")?.dataset.fx; if (id) this._setFx(id); };
     const g = $("#gfx"); GLOBAL_FX.forEach(f => { const b = document.createElement("button"); b.className = "opt"; b.dataset.g = f.id; b.title = this.t("g_" + f.id); b.innerHTML = `${ic(f.mdi, f.icon)}<span>${this.t("g_" + f.id)}</span>`; g.appendChild(b); });
     g.onclick = e => { const id = e.target.closest("[data-g]")?.dataset.g; if (id) { this._snap(); this.look.global.fx = id; this._ui(); } };
-    $("#gsp").oninput = e => { this.look.global.sp = +e.target.value; this._fills(); };
-    const spseg = $("#spseg"); [1, 2, 3, 4].forEach(n => { const b = document.createElement("button"); b.className = "opt"; b.dataset.sp = n; b.innerHTML = (n === 1 ? ic("mdi:speedometer-slow", "") : n === 4 ? ic("mdi:speedometer", "") : "") + "<span>×" + n + "</span>"; b.title = this.t("speed") + " " + n; spseg.appendChild(b); });
-    spseg.onclick = e => { const n = +(e.target.closest("[data-sp]")?.dataset.sp); if (!n) return; this.s.sp = n; if (this.s.tool === "select" && this.s.sel.size) { this._snap(); this._applyToLeds(this.s.sel); } this._ui(); };
+    // One speed for the whole look: effects and movement. New strokes use it too.
+    $("#sp").onpointerdown = $("#sp").ontouchstart = () => { this._spSnap = false; };
+    $("#sp").oninput = e => {
+      const n = +e.target.value; if (!this._spSnap) { this._snap(); this._spSnap = true; }
+      this.s.sp = n; this.look.global.sp = n; this.look.leds.forEach(l => { l.sp = n; }); this._fills();
+    };
     const segf = $("#segf"); [2, 3, 4, 6, 8, 12].forEach(n => { const b = document.createElement("button"); b.className = "opt"; b.dataset.seg = n; b.innerHTML = `<span>${n}</span>`; b.title = `${n} ${this.t("segments")}`; segf.appendChild(b); });
     segf.onclick = e => { const n = +(e.target.closest("[data-seg]")?.dataset.seg); if (n) { this.s.seg = n; this._ui(); } };
     $("#fill").onclick = () => { this._snap(); this._applyToLeds(this.look.leds.keys()); this._ui(); };
     root.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => { this.s.tool = b.dataset.tool; this._ui(); });
-    $("#all").onclick = () => { this.s.sel = new Set(this.look.leds.keys()); this._ui(); };
-    $("#none").onclick = () => { this.s.sel = new Set(); this._ui(); };
-    $("#inv").onclick = () => { const n = new Set(); this.look.leds.forEach((_, i) => { if (!this.s.sel.has(i)) n.add(i); }); this.s.sel = n; this._ui(); };
     $("#undo").onclick = () => this._undo();
     $("#brush").oninput = e => { this.s.brush = +e.target.value / 100; this._fills(); };
-    $("#through").onchange = e => { this.s.through = e.target.checked; };
     $("#rot").oninput = e => { this._setRot(+e.target.value * Math.PI / 180); };
     $("#apply").onclick = () => this._upload(null);
     $("#save").onclick = () => this._save();
     $("#lname").oninput = e => { this.s.lookName = e.target.value; };
     $("#entry").onchange = e => { this.s.idx = +e.target.value; this._pick(); };
     const cv = this.cv;
+    $("#open").onclick = () => this._open();
+    $("#close").onclick = () => this._close();
+    cv.onclick = () => { if (!this._full && !this.config.inline) this._open(); };   // a tap (not a scroll) on the preview opens the editor
+    const dlg = $("#dlg");
+    dlg.addEventListener("cancel", e => { e.preventDefault(); this._close(); });   // Esc / back gesture
+    dlg.addEventListener("close", () => { if (this._full) this._close(); });
+    $("#qlooks").onclick = async e => {
+      const id = e.target.closest("[data-look]")?.dataset.look, en = this.entry; if (!id || !en) return;
+      const l = (en.looks || []).find(x => x.id === id); if (!l) return;
+      if (en.multi === false) { if (!l.data || !l.data.leds) return; this.look = JSON.parse(JSON.stringify(l.data)); this.s.lookName = l.name; await this._upload(l.id); return; }
+      try { await this._hass.callWS({ type: "pine_card/look_play", entry_id: en.entry_id, look_id: l.id }); if (l.data && l.data.leds) this.look = JSON.parse(JSON.stringify(l.data)); en.current = { mode: "movie", movie_id: l.movie_id, unique_id: l.unique_id, name: "Pine " + l.name }; this.s.lookId = l.id; this.s.lookName = l.name; this._ui(); this._say(this.t("playing", { n: l.name })); } catch (err) { this._say(err.message || String(err), true); }
+    };
+    const live = () => this._full || this.config.inline;   // in the preview the tree takes no touch at all: the page scrolls
     // Mouse/pen: pointer events. Fingers: own touch handling like a trackpad (see below).
-    cv.onpointerdown = e => { if (e.pointerType === "touch") return; cv.setPointerCapture(e.pointerId); this._drag = true; this._snap(); this._touch(e); };
-    cv.onpointermove = e => { if (e.pointerType === "touch") return; if (this._drag) this._touch(e); };
-    cv.onpointerup = cv.onpointercancel = e => { if (e.pointerType === "touch") return; this._drag = false; this._ui(true); };
+    cv.onpointerdown = e => { if (e.pointerType === "touch" || !live()) return; cv.setPointerCapture(e.pointerId); this._drag = true; this._snap(); this._touch(e); };
+    cv.onpointermove = e => { if (e.pointerType === "touch" || !live()) return; if (this._drag) this._touch(e); };
+    cv.onpointerup = cv.onpointercancel = e => { if (e.pointerType === "touch" || !live()) return; this._drag = false; this._ui(true); };
     // Fingers: EVERY touch event on the tree is captured (passive:false + preventDefault),
     // so the page does not scroll or shift, no pull-to-refresh, no magnifier.
     // 1 finger = paint/select, 2 fingers sideways = rotate the tree, 2 fingers up/down = scroll the page.
@@ -270,14 +345,16 @@ class PineCard extends HTMLElement {
     };
     const opt = { passive: false };
     cv.addEventListener("touchstart", e => {
+      if (!live()) return;
       e.preventDefault();
-      if (e.touches.length === 1) { this._two = null; this._drag = true; this._t0 = performance.now(); this._sel0 = new Set(this.s.sel); this._snap(); this._touch(e.touches[0]); }
+      if (e.touches.length === 1) { this._two = null; this._drag = true; this._tt0 = performance.now(); this._snap(); this._touch(e.touches[0]); }
       else if (e.touches.length === 2) {
-        if (this._drag && performance.now() - this._t0 < 300) { this.s.sel = this._sel0 || this.s.sel; this._undo(); }     // second finger right after the first: drop the stroke/selection that just started
+        if (this._drag && performance.now() - this._tt0 < 300) this._undo();     // second finger right after the first: drop the stroke that just started
         this._drag = false; this._two = { x: mid(e.touches), y: midY(e.touches), rot: this.s.rot, dir: null, sc: scroller() };
       }
     }, opt);
     cv.addEventListener("touchmove", e => {
+      if (!live()) return;
       e.preventDefault();
       if (this._two && e.touches.length >= 2) {
         const t = this._two, dx = mid(e.touches) - t.x, dy = midY(e.touches) - t.y;
@@ -290,51 +367,64 @@ class PineCard extends HTMLElement {
         }
       } else if (this._drag && e.touches.length === 1) this._touch(e.touches[0]);
     }, opt);
-    const end = e => { e.preventDefault(); if (e.touches.length === 0) { this._drag = false; this._two = null; this._ui(true); } };
+    const end = e => { if (!live()) return; e.preventDefault(); if (e.touches.length === 0) { this._drag = false; this._two = null; this._ui(true); } };
     cv.addEventListener("touchend", end, opt); cv.addEventListener("touchcancel", end, opt);
     // Fixed height in pixels: depends only on the width and the (fixed) screen height,
     // not on the window height, which changes on phones whenever the address bar shows or hides.
     this._ro = new ResizeObserver(() => this._size()); this._ro.observe(root.querySelector(".cvwrap")); this._size();
+    // Off screen (scrolled away, other dashboard view, closed tab): stop drawing.
+    if (typeof IntersectionObserver === "function") {
+      this._io = new IntersectionObserver(es => { const off = !es[es.length - 1].isIntersecting; if (off === !!this._offscreen) return; this._offscreen = off; if (!off) this._kick(); });
+      this._io.observe(this.cv);
+    }
   }
 
   _size() {
     const w = this.shadowRoot.querySelector(".cvwrap").clientWidth; if (!w || w === this._w) return;
     this._w = w;
     const scr = Math.max(window.screen?.height || 0, 500);
-    this.cv.style.height = Math.round(Math.min(w * 1.15, scr * 0.45)) + "px";   // leaves room above/below to scroll with one finger
+    const prev = !this.config.inline && !this._full;
+    // Preview: takes no touch, so it may be tall (a real tree is higher than wide). Inline: leaves room to scroll. Full screen: big.
+    const tall = this.layout && this.layout.shape === "tree";
+    const h = prev ? Math.min(w * (tall ? 1.0 : 0.75), tall ? 340 : 240) : this._full ? Math.min(w * 1.5, scr * 0.56) : Math.min(w * 1.15, scr * 0.45);
+    this._h = Math.round(h); this.cv.style.height = this._h + "px";
+    this._kick();
   }
+  // Half width of the drawing: a tree keeps the proportions of a real tree (about 0.6 × its height) instead of
+  // stretching to the card's width; walls and lines still use the full width.
+  _kx(W, H) { return this.layout && this.layout.shape === "tree" ? Math.min(W * 0.45, H * 0.9 * 0.31) : W * 0.45; }
   _setRot(r) {
     const T = Math.PI * 2; this.s.rot = ((r % T) + T) % T;
     const el = this.shadowRoot.querySelector("#rot"); if (el) el.value = Math.round(this.s.rot * 180 / Math.PI);
     this._fills();
   }
-  _setColor(c) { this.s.color = c; if (this.s.tool === "select" && this.s.sel.size) { this._snap(); this._applyToLeds(this.s.sel); } this._ui(); }
-  _setFx(id) { this.s.fx = id; if (this.s.tool === "select" && this.s.sel.size) { this._snap(); this._applyToLeds(this.s.sel); } this._ui(); }
+  _setColor(c) { this.s.color = c; this._ui(); }
+  // An effect applies to the whole tree at once (colours stay); new strokes use it too.
+  _setFx(id) { this.s.fx = id; if (this.look && this.look.leds.some(l => l.fx !== id)) { this._snap(); this.look.leds.forEach(l => { l.fx = id; }); } this._ui(); }
 
   _toBoard(e) {
     const r = this.cv.getBoundingClientRect(), W = r.width, H = r.height;
-    return { sx: ((e.clientX - r.left) - W / 2) / (W * 0.45), sy: (H * 0.95 - (e.clientY - r.top)) / (H * 0.9) };
+    return { sx: ((e.clientX - r.left) - W / 2) / this._kx(W, H), sy: (H * 0.95 - (e.clientY - r.top)) / (H * 0.9) };
   }
   _touch(e) {
     if (!this.layout) return;
     const p = this._toBoard(e);
+    this._kick();
     if (this.s.tool === "band") { this._applyToLeds(pickBand(this.layout.pts, p.sy, this.s.seg)); return; }
-    const hit = pick(this.layout.pts, this.s.rot, this.layout.hasZ, p.sx, p.sy, this.s.brush, !this.s.through);
-    if (this.s.tool === "paint") this._applyToLeds(hit);
-    else hit.forEach(i => this.s.sel.add(i));
+    this._applyToLeds(pick(this.layout.pts, this.s.rot, this.layout.hasZ, p.sx, p.sy, this.s.brush, true));   // front side only: turn the tree to reach the back
   }
 
   _fills() {
     const r = this.shadowRoot, pct = (el) => el ? ((el.value - el.min) / (el.max - el.min) * 100) + "%" : "0%";
     const set = (fillSel, inp) => { const f = r.querySelector(fillSel); if (f) f.style.setProperty("--p", pct(r.querySelector(inp))); };
-    set("#rotf .fill", "#rot"); set("#brushfill", "#brush"); set("#gspfill", "#gsp");
+    set("#rotf .fill", "#rot"); set("#brushf .fill", "#brush"); set("#spf .fill", "#sp");
+    this._kick();
   }
   _ui() {
     const root = this.shadowRoot, s = this.s;
     const [cr, cg, cb] = s.color, lum = (0.2126 * cr + 0.7152 * cg + 0.0722 * cb) / 255;
     this.style.setProperty("--fc", `${cr | 0},${cg | 0},${cb | 0}`);
     this.style.setProperty("--fc-text", lum > 0.6 ? "#1a1a1a" : "#ffffff");
-    this._fills();
     const flat = this.layout && isFlat(this.layout.pts);
     root.querySelectorAll("[data-g]").forEach(b => { const f = GLOBAL_FX.find(x => x.id === b.dataset.g); b.style.display = f && f.flatOnly && !flat ? "none" : ""; });
     root.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === s.tool));
@@ -345,11 +435,11 @@ class PineCard extends HTMLElement {
     root.querySelector("#segf").style.display = s.tool === "band" ? "" : "none";
     root.querySelectorAll("[data-seg]").forEach(b => b.classList.toggle("on", +b.dataset.seg === s.seg));
     root.querySelector("#rotf").style.display = this.layout && this.layout.hasZ && s.tool !== "band" ? "" : "none";
-    root.querySelector("#selbtns").style.display = s.tool === "select" ? "contents" : "none";
-    const st = this.entry && this.entry.storage, stEl = root.querySelector("#store");
-    if (stEl) stEl.textContent = this.entry && this.entry.multi === false ? this.t("storage_one") : st ? this.t("storage", { used: st.used, max: st.max, free: st.free_frames }) : "";
-    root.querySelectorAll("[data-sp]").forEach(b => b.classList.toggle("on", +b.dataset.sp === s.sp));
-    root.querySelector("#hint").textContent = [s.sel.size ? this.t("sel_n", { n: s.sel.size }) : null, this.t(s.tool), this.t(this.layout && this.layout.real ? "layout_real" : this.layout && this.layout.shape === "wall" ? "layout_wall" : this.layout && this.layout.shape === "line" ? "layout_line" : "layout_spiral")].filter(Boolean).join(" · ");
+    root.querySelector("#brushf").style.display = s.tool === "band" ? "none" : "";
+    if (this.look) { s.sp = this.look.global.sp || 1; root.querySelector("#sp").value = s.sp; }
+    this._fills();
+    const onTree = !this.config.inline && !this._full ? this._onTree() : "";
+    if (onTree) root.querySelector("#hint").textContent = onTree; else root.querySelector("#hint").textContent = [this.t(s.tool), this.t(this.layout && this.layout.real ? "layout_real" : this.layout && this.layout.shape === "wall" ? "layout_wall" : this.layout && this.layout.shape === "line" ? "layout_line" : "layout_spiral")].filter(Boolean).join(" · ");
     root.querySelector("#rot").disabled = !(this.layout && this.layout.hasZ);
     const sel = root.querySelector("#entry");
     const ek = s.entries.map(e => e.entry_id).join() + "|" + s.idx;
@@ -357,6 +447,7 @@ class PineCard extends HTMLElement {
       sel.innerHTML = s.entries.map((e, i) => `<option value="${i}" ${i === s.idx ? "selected" : ""}>${esc(e.title)}</option>`).join(""); }
     const lk = JSON.stringify(((this.entry && this.entry.looks) || []).map(l => [l.id, l.name])) + (this.entry && this.entry.multi);
     if (lk !== this._lk) { this._lk = lk; this._renderLooks(); }
+    root.querySelectorAll("#qlooks [data-look]").forEach(b => { const pl = this._playingLook(); b.classList.toggle("on", !!pl && pl.id === b.dataset.look); });
     this._renderMem();
     const n = ((this.entry && this.entry.looks) || []).length;
     root.querySelector("#looksum").textContent = n ? this.t("looks_n", { n }) : this.t("looks");
@@ -394,12 +485,14 @@ class PineCard extends HTMLElement {
   _renderLooks() {
     const box = this.shadowRoot.querySelector("#looks"), e = this.entry;
     box.innerHTML = "";
+    const q = this.shadowRoot.querySelector("#qlooks");
+    if (q) q.innerHTML = ((e && e.looks) || []).map(l => `<button class="chip" data-look="${esc(l.id)}">${ic("mdi:play", "▶")}<span>${esc(l.name)}</span></button>`).join("");
     ((e && e.looks) || []).forEach(l => {
       const d = document.createElement("div"); d.className = "look";
       d.innerHTML = `<span>${esc(l.name)}</span><button data-a="play" title="${this.t("play_tip")}">${ic("mdi:play", "▶")}</button><button data-a="edit" title="${this.t("edit_tip")}">${ic("mdi:pencil", "✎")}</button><button data-a="del" title="${this.t("del_tip")}">${ic("mdi:delete-outline", "✕")}</button>`;
       d.onclick = async ev => {
         const a = ev.target.closest("[data-a]")?.dataset.a; if (!a) return;
-        if (a === "edit") { this.look = JSON.parse(JSON.stringify(l.data)); this.s.lookId = l.id; this.s.lookName = l.name; this.shadowRoot.querySelector("#lname").value = l.name; this.s.sel = new Set(); this._ui(); }
+        if (a === "edit") { this.look = JSON.parse(JSON.stringify(l.data)); this.s.lookId = l.id; this.s.lookName = l.name; this.shadowRoot.querySelector("#lname").value = l.name; this._ui(); }
         if (a === "play" && e.multi === false) { this.look = JSON.parse(JSON.stringify(l.data)); this.s.lookName = l.name; await this._upload(l.id); return; }
         if (a === "play") { try { await this._hass.callWS({ type: "pine_card/look_play", entry_id: e.entry_id, look_id: l.id }); this._say(this.t("playing", { n: l.name })); } catch (err) { this._say(err.message || String(err), true); } }
         if (a === "del") { if (!confirm(this.t("del_q", { n: l.name }))) return; await this._hass.callWS({ type: "pine_card/look_delete", entry_id: e.entry_id, look_id: l.id }); e.looks = e.looks.filter(x => x.id !== l.id); this._ui(); }
@@ -430,7 +523,7 @@ class PineCard extends HTMLElement {
       sc.imageSmoothingEnabled = true; sc.imageSmoothingQuality = "high"; sc.drawImage(big, 0, 0, side, side);
       this._snap();
       applyEmojiPixels(sc.getImageData(0, 0, side, side).data, side, this.layout.pts, this.look);
-      this.look.global = { fx: "none", sp: 1 }; this.s.sel = new Set(); this.s.lookId = null;
+      this.look.global = { fx: "none", sp: 1 }; this.s.lookId = null;
       this._ui(); this._say(this.t("pre_done"));
     };
     root.querySelector("#emo_go").onclick = () => place(root.querySelector("#emo").value);
@@ -442,7 +535,7 @@ class PineCard extends HTMLElement {
       this._snap();
       if (kind === "pic") applyPicture(PICTURES.find(p => p.id === id), this.layout.pts, this.look);
       else applyScheme(SCHEMES.find(p => p.id === id), this.layout.pts, this.look);
-      this.look.global = { fx: "none", sp: 1 }; this.s.sel = new Set(); this.s.lookId = null;
+      this.look.global = { fx: "none", sp: 1 }; this.s.lookId = null;
       this._ui(); this._say(this.t("pre_done"));
     };
   }
@@ -456,7 +549,7 @@ class PineCard extends HTMLElement {
       if (st && st.free_frames != null && N > st.free_frames + (own ? own.frames : 0)) { this._say(this.t("mem_full", { need: N, free: st.free_frames }), true); return; }
       const bytes = renderMovie(this.look, this.layout.pts, N);
       const r = await this._hass.callWS({ type: "pine_card/apply", entry_id: e.entry_id, name: this.s.lookName || "Editor",
-        frames: toBase64(bytes), leds: this.look.n, frames_number: N, fps, ...(lookId ? { look_id: lookId } : {}) });
+        frames: toBase64(bytes), leds: this.look.n, frames_number: N, fps, look: this.look, ...(lookId ? { look_id: lookId } : {}) });
       this._say(this.t("done"));
       this._refresh();
       return r;
@@ -482,12 +575,23 @@ class PineCard extends HTMLElement {
     } catch (err) { this._say(err.message || String(err), true); }
   }
 
+  // Draw only when something changed or the next movie frame is due (the movie runs at most at FPS = 12),
+  // never while the card is off screen. A calm look is drawn once, then the loop sleeps until _kick().
+  _kick() { this._dirty = true; if (!this._running && !this._stop && !this._offscreen) this._loop(); }
   _loop() {
-    if (this._running) return; this._running = true; this._t0 = performance.now();
+    if (this._running) return; this._running = true; this._dirty = true; this._t0 = this._t0 || performance.now();
     const tick = now => {
-      if (this._stop || !this.isConnected) { this._running = false; return; }
-      const spec = movieSpec(this.look, this.layout.pts), k = Math.floor((now - this._t0) / (1000 / spec.fps)) % spec.N;
-      this._draw(k, spec.N);
+      if (this._stop || this._offscreen || !this.isConnected) { this._running = false; return; }
+      // Home Assistant can attach the card before the tree's data has arrived: wait instead of failing,
+      // and never let one bad frame end the loop for good (the tree would stay dark until a reload).
+      if (this.look && this.layout) {
+        try {
+          if (this._dirty) { this._spec = movieSpec(this.look, this.layout.pts); this._calm = isStatic(this.look); }
+          const spec = this._spec, k = this._calm ? 0 : Math.floor((now - this._t0) / (1000 / spec.fps)) % spec.N;
+          if (this._dirty || k !== this._lastK) { this._dirty = false; this._lastK = k; this._draw(k, spec.N); }
+          if (this._calm && !this._dirty && !this._drag) { this._running = false; return; }
+        } catch (e) { this._dirty = false; if (!this._loopErr) { this._loopErr = true; console.warn("pine-card: frame skipped", e); } }
+      }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -495,13 +599,15 @@ class PineCard extends HTMLElement {
 
   _draw(k, N = FRAMES) {
     const cv = this.cv, ctx = this.ctx; if (!cv || !this.layout || !this.look) return;
-    const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect();
-    if (!r.width) return;
-    if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+    // Size comes from _size() (ResizeObserver), not from a layout read on every frame.
+    const dpr = window.devicePixelRatio || 1, w = this._w, h = this._h;
+    if (!w || !h) return;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     const W = cv.width, H = cv.height; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
     // Tannen-Schatten
     ctx.fillStyle = "rgba(255,255,255,0.035)"; ctx.beginPath();
-    if (this.layout.shape === "tree") { ctx.moveTo(W / 2, H * 0.05); ctx.lineTo(W / 2 + W * 0.46, H * 0.95); ctx.lineTo(W / 2 - W * 0.46, H * 0.95); ctx.closePath(); }
+    const kx = this._kx(W, H);
+    if (this.layout.shape === "tree") { ctx.moveTo(W / 2, H * 0.05); ctx.lineTo(W / 2 + kx * 1.03, H * 0.95); ctx.lineTo(W / 2 - kx * 1.03, H * 0.95); ctx.closePath(); }
     else ctx.rect(W * 0.04, H * 0.04, W * 0.92, H * 0.92);
     ctx.fill();
     if (this.s.tool === "band") {                     // segment boundaries, like guide lines on paper
@@ -516,19 +622,12 @@ class PineCard extends HTMLElement {
     ctx.globalCompositeOperation = "lighter";
     for (const [i, p] of order) {
       const c = ledRGB(this.look, pts, i, k, N), depthK = hasZ ? 0.55 + 0.45 * (p.depth * 0.5 + 0.5) : 1;
-      const x = W / 2 + p.sx * W * 0.45, y = H * 0.95 - p.sy * H * 0.9, rad = base * depthK;
+      const x = W / 2 + p.sx * kx, y = H * 0.95 - p.sy * H * 0.9, rad = base * depthK;
       const a = hasZ ? (p.depth < -0.05 ? 0.38 : 0.95) : 0.95;
       ctx.fillStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${0.20 * a})`; ctx.beginPath(); ctx.arc(x, y, rad * 2.6, 0, 6.2832); ctx.fill();
       ctx.fillStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`; ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.2832); ctx.fill();
     }
     ctx.globalCompositeOperation = "source-over";
-    ctx.lineWidth = 1.6 * dpr; ctx.strokeStyle = "#fff";
-    for (const [i, p] of order) {
-      if (!this.s.sel.has(i)) continue;
-      if (hasZ && p.depth < -0.05 && !this.s.through) continue;
-      const x = W / 2 + p.sx * W * 0.45, y = H * 0.95 - p.sy * H * 0.9;
-      ctx.beginPath(); ctx.arc(x, y, base * 1.9, 0, 6.2832); ctx.stroke();
-    }
   }
 }
 class PineCardEditor extends HTMLElement {
@@ -541,7 +640,7 @@ class PineCardEditor extends HTMLElement {
       this._form.computeLabel = f => makeT(this._hass.language)("ed_" + f.name);
       this._form.addEventListener("value-changed", e => {
         const config = { ...e.detail.value };
-        for (const k of Object.keys(config)) if (config[k] === "" || config[k] === undefined || (k === "hide_when_offline" && config[k] === false)) delete config[k];
+        for (const k of Object.keys(config)) if (config[k] === "" || config[k] === undefined || ((k === "hide_when_offline" || k === "inline") && config[k] === false)) delete config[k];
         this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
       });
       this.appendChild(this._form);
@@ -550,6 +649,7 @@ class PineCardEditor extends HTMLElement {
     this._form.data = this._config;
     this._form.schema = [
       { name: "title", selector: { text: {} } },
+      { name: "inline", selector: { boolean: {} } },
       { name: "hide_when_offline", selector: { boolean: {} } },
       { name: "offline_entity", selector: { entity: { domain: "light" } } },
     ];

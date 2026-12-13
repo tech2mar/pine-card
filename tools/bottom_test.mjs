@@ -24,10 +24,10 @@ const overlap = g.rotTop < g.canvasBottom - 1;
 check("rotate slider does NOT cover the drawing area", !overlap, `overlap: slider from ${Math.round(g.rotTop)}, canvas to ${Math.round(g.canvasBottom)}`);
 // swipe along the bottom edge (y = 94 %) -> must select LEDs and not rotate
 const y = g.t + g.h * 0.94, x0 = g.l + g.w * 0.25, x1 = g.l + g.w * 0.75;
-await ev(`card.s.tool='select'; card._ui(); card.s.brush=0.12; card.s.rot=0; card.shadowRoot.querySelector('#rot').value=0`);
+await ev(`card.s.tool='paint'; card.s.color=[1,2,3]; card.look.leds.forEach(l=>{l.c=[200,0,0]}); card._ui(); card.s.brush=0.12; card.s.rot=0; card.shadowRoot.querySelector('#rot').value=0`);
 await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y }] });
 for (let i = 1; i <= 8; i++) { await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + (x1 - x0) * i / 8, y }] }); await sleep(30); }
 await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(300);
-check("swiping at the bottom edge selects LEDs", await ev(`card.s.sel.size`) > 0, await ev(`card.s.sel.size`));
+check("swiping at the bottom edge paints LEDs", await ev(`card.look.leds.filter(l=>l.c[0]===1&&l.c[1]===2).length`) > 0, await ev(`card.look.leds.filter(l=>l.c[0]===1&&l.c[1]===2).length`));
 check("tree was not rotated", Math.abs(await ev(`card.s.rot`)) < 0.001, await ev(`card.s.rot`));
 console.log(`\n${ok} ok, ${bad} failed`); ws.close(); edge.kill(); process.exit(bad ? 1 : 0);

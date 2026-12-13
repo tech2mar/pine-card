@@ -20,9 +20,8 @@
 | --- | --- |
 | 🖌 **Malen** (Standard) | Malt mit Farbe und Effekt, wo du hintippst oder wischst |
 | ☰ **Band** | Anzahl Segmente wählen; ein Tipp färbt das ganze Segment rundherum |
-| ☝️ **Wählen** | Erst LEDs sammeln, dann Farbe/Effekt ändern. Hier gibt es *Alle*, *Keine*, *Umkehren* |
 
-Unter dem Baum: **Farben**, **Effekt**, **Tempo**, dann **Auf den Baum**, 🪣 **Füllen** (ganzer Baum) und ↩︎ **Rückgängig**.
+Unter dem Baum: **Farben**, **Effekt**, **Bewegung**, **Tempo** und **Pinsel**, dann **Auf den Baum**, 🪣 **Füllen** (ganzer Baum) und ↩︎ **Rückgängig**.
 
 **Touch:** Ein Finger auf dem Baum malt – die Seite bewegt sich nicht. Zwei Finger seitwärts drehen den Baum. Zwei Finger hoch/runter scrollen die Seite – auch wenn die Karte den ganzen Bildschirm füllt. Wischen neben dem Baum (Kopf, Schieber, Farbleiste) scrollt ebenfalls.
 
@@ -34,7 +33,7 @@ Twinkly-Controller haben festen Speicher für Animationen („Filme“). Beispie
 
 <p align="center"><img src="img/memory.png" width="360" alt="Speicher auf dem Baum"></p>
 
-Unter **Speicher auf dem Baum** zeigt die Karte: einen Balken (belegt + gestreift, was der aktuelle Look bräuchte – **rot**, wenn er nicht passt), „x von y Bildern · Plätze“, Modell und Firmware und die größten Filme.
+Unter **Looks**, ganz unten bei **Speicher auf dem Baum**, zeigt die Karte: einen Balken (belegt + gestreift, was der aktuelle Look bräuchte – **rot**, wenn er nicht passt), „x von y Bildern · Plätze“, Modell und Firmware und die größten Filme.
 
 **Platz schaffen:** Pine-Looks löschen (🗑), Twinkly-Effekte (mit Schloss) in der Twinkly-App entfernen, oder den Look ruhig machen. Vor dem Hochladen prüft die Karte, ob der Look passt.
 

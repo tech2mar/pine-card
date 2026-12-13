@@ -20,12 +20,11 @@
 | --- | --- |
 | 🖌 **Paint** (default) | Paints with the current color and effect wherever you touch |
 | ☰ **Band** | Choose the number of segments; a tap colors that whole segment all around the tree |
-| ☝️ **Select** | Collect LEDs first, then change their color/effect. *All*, *None* and *Invert* appear here |
 
 Below the tree: **colors**, **effect**, **speed**, then **Send to tree**, 🪣 **Fill** (whole tree) and ↩︎ **Undo**.
 
 ### Touch
-- **One finger on the tree** paints/selects – the page does not move.
+- **One finger on the tree** paints – the page does not move.
 - **Two fingers sideways** rotate the tree. The slider below the tree does the same.
 - **Two fingers up/down** scroll the page – handy when the card fills the whole screen. Swiping next to the tree (header, sliders, color row) scrolls too.
 
@@ -47,7 +46,7 @@ Twinkly controllers have a fixed amount of memory for animations ("movies"):
 
 The built-in Twinkly effects and your own effects from the Twinkly app use the same memory. On a tree with many effects only a few hundred frames may be free.
 
-Open **Memory on the tree** in the card to see:
+Open **Looks** in the card; at the bottom, **Memory on the tree** to see:
 
 <p align="center"><img src="img/memory.png" width="360" alt="Memory on the tree"></p>
 

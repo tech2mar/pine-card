@@ -35,6 +35,9 @@ async def run(port):
         st = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/xled/v1/__state", data=b"{}", headers={"X-Auth-Token": c._token})))
         assert st["mode"] == "movie" and st["current"] == r2["id"], st
         assert list(st["frame_sizes"].values()) == [400 * 2 * 3], st
+        cur = await c.current()      # what is on the tree: read only
+        assert cur["mode"] == "movie" and cur["movie_id"] == r2["id"] and cur["unique_id"] == r2["unique_id"], cur
+        await c.set_mode("off"); assert (await c.current())["mode"] == "off"
 
 
 def _run_all():

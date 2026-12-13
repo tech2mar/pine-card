@@ -93,6 +93,20 @@ class TwinklyClient:
             await self.set_mode("off")
             await self._raw("DELETE", f"/movies/{movie_id}")
 
+    async def current(self) -> dict:
+        """What the tree shows right now: its mode and, for a movie, which one (read only, nothing is changed)."""
+        await self._ensure()
+        m = await self._raw("GET", "/led/mode")
+        out: dict[str, Any] = {"mode": m.get("mode"), "movie_id": m.get("id"), "unique_id": m.get("unique_id"), "name": m.get("name")}
+        if out["mode"] == "movie" and self.multi:
+            try:
+                cur = await self._raw("GET", "/movies/current")
+                out.update(movie_id=cur.get("id", out["movie_id"]), unique_id=cur.get("unique_id", out["unique_id"]),
+                           name=cur.get("name", out["name"]))
+            except TwinklyError:
+                pass   # older firmware: the mode is enough
+        return out
+
     async def set_mode(self, mode: str) -> None:
         await self._raw("POST", "/led/mode", json={"mode": mode})
 

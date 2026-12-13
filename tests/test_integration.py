@@ -52,6 +52,11 @@ class FakeClient:
     async def set_mode(self, mode):
         self.mode = mode
 
+    async def current(self):
+        self._chk()
+        m = next((x for x in self.movies_ if x["id"] == self.cur), None) if self.mode == "movie" else None
+        return {"mode": self.mode, "movie_id": m and m["id"], "unique_id": m and m["unique_id"], "name": m and m["name"]}
+
     async def play_movie(self, mid, uid=None):
         self.cur = mid
         self.mode = "movie"
@@ -104,6 +109,25 @@ async def test_info(setup):
     r = await call(ws, "info")
     e = r["result"]["entries"][0]
     assert e["leds"] == N and len(e["layout"]["coordinates"]) == N and e["looks"] == [] and e["turns"] == 9 and e["bottom_first"] is True
+
+
+async def test_info_reports_what_is_on_the_tree(setup):
+    entry, ws, fake = setup
+    e = (await call(ws, "info"))["result"]["entries"][0]
+    assert e["current"]["mode"] == "off" and e["last"] is None
+    look = lk("Glow")
+    r = await call(ws, "apply", entry_id=entry.entry_id, name="Glow", frames=frames(), leds=N, frames_number=2, fps=1.0, look=look)
+    assert r["success"], r
+    e = (await call(ws, "info"))["result"]["entries"][0]
+    assert e["current"]["mode"] == "movie" and e["current"]["movie_id"] == r["result"]["id"] and e["current"]["name"] == "Pine Glow"
+    assert e["last"]["movie_id"] == r["result"]["id"] and e["last"]["name"] == "Glow" and len(e["last"]["look"]["leds"]) == N
+    assert "name" not in e["last"]["look"]
+    # a broken look is refused before anything goes to the tree
+    bad = await call(ws, "apply", entry_id=entry.entry_id, name="X", frames=frames(), leds=N, frames_number=2, fps=1.0, look=lk("X", leds=[]))
+    assert not bad["success"] and fake.next == 2
+    # an upload without look keeps the last one
+    await call(ws, "apply", entry_id=entry.entry_id, name="Y", frames=frames(), leds=N, frames_number=2, fps=1.0)
+    assert (await call(ws, "info"))["result"]["entries"][0]["last"]["name"] == "Glow"
 
 
 async def test_info_tree_offline(setup):

@@ -31,6 +31,10 @@ class H(BaseHTTPRequestHandler):
         if p == "/led/layout/full": return self._send({"source": "2d", "synthesized": True, "coordinates": [{"x": i / LEDS, "y": 0, "z": 0} for i in range(LEDS)], "code": 1000})
         if STATE["legacy"] and p.startswith("/movies"): return self._send({"code": 1104}, 404)
         if p == "/movies": return self._send({"movies": STATE["movies"], "available_frames": STATE["avail"], "code": 1000})
+        if p == "/led/mode": return self._send({"mode": STATE.get("mode", "off"), "code": 1000})
+        if p == "/movies/current":
+            m = next((x for x in STATE["movies"] if x.get("id") == STATE.get("current")), None)
+            return self._send({**({"id": m["id"], "unique_id": m.get("unique_id"), "name": m.get("name")} if m else {}), "code": 1000})
         self._send({"code": 1000})
 
     def do_DELETE(self):

@@ -40,30 +40,32 @@ Copy `custom_components/pine_card` to `<config>/custom_components/` and restart.
 type: custom:pine-card
 title: Living room tree      # optional
 # entry_id: ...              # optional, only if you have several trees
+# inline: true               # optional: edit inside the card instead of preview + full screen
 # hide_when_offline: true    # optional, off by default (see below)
 # offline_entity: light.tree # optional, the tree's light, see below
 ```
 If no tree is set up yet, the card shows a short guide with a button to the setup.
+
+**Preview and full screen.** In the dashboard the card shows a small preview of the tree. One finger scrolls the page as usual, and saved looks play with one tap. Tap the tree (or the pencil) to open the editor full screen, where you paint and rotate. ✕, Esc or the back gesture closes it. `inline: true` keeps everything inside the card, as before 0.3.2.
 
 **Seasonal tree?** Optional, off by default. In the card editor (or YAML) switch on `hide_when_offline`: the card then disappears while the tree is not there (unplugged in summer) and returns by itself. Pick `offline_entity` (the tree's light, e.g. from the Twinkly integration) and the card only reads that entity's state, which Home Assistant pushes anyway – no polling, no extra network traffic, fine for a Raspberry Pi 3. Without `offline_entity` the tree is asked once when the card loads and again when the browser tab becomes visible, never on a timer. In the dashboard editor the card is always shown.
 
 <p align="center"><img src="docs/img/onboarding.png" width="380" alt="Onboarding"></p>
 
 ## Using it
-Everything you need most is on one phone screen: the tree, the colors, the effects and **Send to tree**. Rarely used things are folded away under **Brush & whole tree** and **Looks**.
+Everything you need most is on one phone screen: the tree, the colors, the effects and **Send to tree**. Rarely used things are folded away under **Presets** and **Looks**.
 
 | Do this | To get this |
 | --- | --- |
 | Pick a color, then **Paint** (default) + tap or drag | Paints with the current color/effect right away |
 | **Band** + tap | Colors a whole horizontal segment (choose 2, 3, 4, 6, 8 or 12 segments) |
 | 🪣 **Fill** | Colors every LED |
-| **Select** + tap or drag, then pick a color/effect | Changes only the selected LEDs (All / None / Invert appear here) |
 | One finger on the tree | Works like a trackpad: selects or paints, nothing else moves – no scrolling, no sideways shift, no pull-to-refresh, no magnifier. To scroll the page, use two fingers up/down or swipe next to the tree |
 | Two fingers sideways | Rotate the tree |
 | Two fingers up/down | Scroll the page (also when the card fills the screen) |
 | Slider under the tree | Rotate the tree to reach the back (LEDs behind are dimmed) |
 | **×1 … ×4** | Effect speed |
-| **Brush & whole tree** | Brush size, "through the tree" selection, and a wave that runs over every LED |
+| **Movement** / **Speed** / **Brush** | Movement of the whole look (still, up, down, spin), one speed for the whole look, brush size |
 | **Send to tree** | Uploads the look and plays it |
 | **Looks** → name + **Save** | Keeps the look; ▶ plays it later, even from an automation. A new name creates a new look, the same name updates it |
 

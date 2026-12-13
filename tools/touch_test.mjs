@@ -22,13 +22,13 @@ const R = async () => JSON.parse(await ev(`(()=>{const r=card.shadowRoot.querySe
 const touch = (type, pts) => send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: i })) });
 const stroke = async (pts) => { await touch("touchStart", [pts[0]]); for (const p of pts.slice(1)) { await touch("touchMove", [p]); await sleep(16); } await touch("touchEnd", []); await sleep(200); };
 const scroll = async () => JSON.parse(await ev(`JSON.stringify([window.scrollX, window.scrollY])`));
-await ev(`card.s.tool='select'; card._ui();`);
+await ev(`card.s.tool='paint'; card.s.color=[1,2,3]; card.look.leds.forEach(l=>{l.c=[200,0,0]}); card._ui();`);
 await ev(`window.__rl=0; const o=card._renderLooks.bind(card); card._renderLooks=()=>{window.__rl++; o();}; 1`);
 let r = await R(); const cx = r.l + r.w / 2, cy = r.t + r.h / 2;
 // 1) swipe up/down on the tree
 await stroke(Array.from({ length: 12 }, (_, i) => [cx, cy + 120 - i * 20]));
 let sc = await scroll(); check(`swipe up: page stays put (scroll ${sc})`, sc[0] === 0 && sc[1] === 0, sc);
-check("swipe up: paints/selects", await ev(`card.s.sel.size`) > 0);
+check("swipe up: paints", await ev(`card.look.leds.filter(l=>l.c[0]===1&&l.c[1]===2).length`) > 0);
 await stroke(Array.from({ length: 12 }, (_, i) => [cx, cy - 120 + i * 20]));
 sc = await scroll(); check(`swipe down: page stays put (scroll ${sc})`, sc[1] === 0, sc);
 // 2) sideways
@@ -36,23 +36,23 @@ await stroke(Array.from({ length: 12 }, (_, i) => [cx - 140 + i * 25, cy]));
 sc = await scroll(); check(`swipe sideways: nothing shifts (scroll ${sc})`, sc[0] === 0 && sc[1] === 0, sc);
 check("look list not re-rendered while drawing", await ev(`window.__rl`) === 0, await ev(`window.__rl`));
 // 3) two fingers rotate
-const selBefore = await ev(`card.s.sel.size`); const rot0 = await ev(`card.s.rot`);
+const selBefore = await ev(`card.look.leds.filter(l=>l.c[0]===1&&l.c[1]===2).length`); const rot0 = await ev(`card.s.rot`);
 await touch("touchStart", [[cx - 60, cy], [cx + 60, cy]]);
 for (let i = 1; i <= 10; i++) { await touch("touchMove", [[cx - 60 + i * 12, cy], [cx + 60 + i * 12, cy]]); await sleep(16); }
 await touch("touchEnd", []); await sleep(200);
 const rot1 = await ev(`card.s.rot`);
 check(`two fingers rotate the tree (${rot0.toFixed(2)} → ${rot1.toFixed(2)})`, Math.abs(rot1 - rot0) > 0.3);
-check("two fingers do not paint", await ev(`card.s.sel.size`) === selBefore, `${selBefore} → ${await ev(`card.s.sel.size`)}`);
+check("two fingers do not paint", await ev(`card.look.leds.filter(l=>l.c[0]===1&&l.c[1]===2).length`) === selBefore, `${selBefore} → ${await ev(`card.look.leds.filter(l=>l.c[0]===1&&l.c[1]===2).length`)}`);
 check("rotate slider follows", Math.abs(await ev(`+card.shadowRoot.querySelector('#rot').value`) - Math.round(rot1 * 180 / Math.PI)) <= 1);
 // 3b) two fingers up/down scroll the page, do not rotate or paint
-{ const rotA = await ev(`card.s.rot`), selA = await ev(`card.s.sel.size`); r = await R(); const y0 = r.t + r.h * 0.7;
+{ const rotA = await ev(`card.s.rot`), selA = await ev(`card.look.leds.filter(l=>l.c[0]===1&&l.c[1]===2).length`); r = await R(); const y0 = r.t + r.h * 0.7;
   await touch("touchStart", [[cx - 50, y0], [cx + 50, y0]]);
   for (let i = 1; i <= 10; i++) { await touch("touchMove", [[cx - 50, y0 - i * 15], [cx + 50, y0 - i * 15]]); await sleep(16); }
   await touch("touchEnd", []); await sleep(200);
   const sy = (await scroll())[1];
   check(`two fingers up scroll the page (scrollY=${sy})`, sy > 60, sy);
   check("two fingers up do not rotate", Math.abs(await ev(`card.s.rot`) - rotA) < 0.01);
-  { const sb = await ev(`card.s.sel.size`); check("two fingers up do not paint", sb === selA, `${selA} → ${sb}`); }
+  { const sb = await ev(`card.look.leds.filter(l=>l.c[0]===1&&l.c[1]===2).length`); check("two fingers up do not paint", sb === selA, `${selA} → ${sb}`); }
   await ev(`window.scrollTo(0,0); 1`); await sleep(200); }
 // 4) long press selects no text
 await touch("touchStart", [[cx, cy]]); await sleep(900); await touch("touchEnd", []); await sleep(200);

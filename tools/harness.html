@@ -9,11 +9,17 @@ window.__offline = P.get("offline") === "1";
 window.__wrapInfo = (m, r) => { if (window.__offline) r.entries.forEach(e => { e.error = "timeout"; e.layout = null; }); return r; };
 window.__states = { "light.tree": { state: "on" } };
 const hass = { get states() { return window.__states; }, callWS: async m => { calls.push(m);
+  if (P.get("late") === "1" && m.type === "pine_card/info") await new Promise(r => setTimeout(r, 1200));
   if (m.type === "pine_card/info") return window.__wrapInfo(m, { entries: [{ entry_id: "e1", title: "Christmas tree", host: "x", leds: 400, turns: 9, bottom_first: true,
-      layout: { synthesized: true, source: "2d", coordinates: [] }, shape: P.get("shape") || "tree", columns: +(P.get("columns") || 20), serpentine: true, multi: true, storage: { used: 17, max: 55, free_frames: 1940 }, looks }] });
+      layout: { synthesized: true, source: "2d", coordinates: [] }, shape: P.get("shape") || "tree", columns: +(P.get("columns") || 20), serpentine: true, multi: true, storage: { used: 17, max: 55, free_frames: 1940 }, looks, current: window.__current || null, last: window.__last || null }] });
   if (m.type === "pine_card/look_save") { const l = { ...m.look, id: "L1" }; looks.splice(0, looks.length, l); return l; }
   if (m.type === "pine_card/apply") return { id: 16, unique_id: "U" };
   return true; } };
-const c = document.createElement("pine-card"); c.setConfig({ title: "Christmas tree", ...(P.get("hide") === "1" ? { hide_when_offline: true } : {}), ...(P.get("ent") ? { offline_entity: P.get("ent") } : {}) }); document.body.appendChild(c); c.hass = hass; window.card = c;
+const c = document.createElement("pine-card"); c.setConfig({ title: "Christmas tree", ...(P.get("prev") === "1" ? {} : { inline: true }), ...(P.get("hide") === "1" ? { hide_when_offline: true } : {}), ...(P.get("ent") ? { offline_entity: P.get("ent") } : {}) }); if (P.get("playing") === "1") window.__current = { mode: "movie", movie_id: 7, unique_id: "U7", name: "Pine Warm glow" };
+if (P.get("app") === "1") window.__current = { mode: "effect" };
+if (P.get("last") === "1") window.__last = { name: "Blue", look_id: null, movie_id: 3, unique_id: "U3", look: { n: 400, leds: Array.from({ length: 400 }, () => ({ c: [0, 0, 255], fx: "none", sp: 1 })), global: { fx: "none", sp: 1 } } };
+if (P.get("prev") === "1") { looks.push({ id: "L1", name: "Warm glow", movie_id: 7, unique_id: "U7", data: { n: 400, leds: Array.from({ length: 400 }, () => ({ c: [255, 120, 30], fx: "none", sp: 1 })), global: { fx: "none", sp: 1 } } }); const sp = t => { const d = document.createElement("div"); d.style.cssText = "height:700px;color:#888;padding:10px"; d.textContent = t; return d; }; document.body.append(sp("lights above"), c, sp("thermostats below")); } else document.body.appendChild(c);
+c.hass = hass; window.card = c;
+if (P.get("late") === "1") setTimeout(() => { const p = c.parentNode, n = c.nextSibling; c.remove(); p.insertBefore(c, n); }, 200);   // like HA: re-attached before the data is there
 if (P.get("tool")) setTimeout(() => { c.s.tool = P.get("tool"); c._ui(); }, 800);
 </script>

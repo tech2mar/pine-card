@@ -35,7 +35,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-VERSION = "0.3.1"
+VERSION = "0.4.1"
 FX_IDS = {"none", "breathe", "twinkle", "flicker"}
 GLOBAL_FX_IDS = {"none", "up", "down", "spin", "slide", "rise"}
 MAX_LEDS = 2000
@@ -164,6 +164,8 @@ async def ws_info(hass, connection, msg):
             continue
         info = _entry_info(hass, e)
         info["looks"] = data["looks"].get(e.entry_id, [])
+        info["last"] = data.get("last", {}).get(e.entry_id)     # the look last sent to the tree, from any device
+        info["current"] = None
         info["multi"] = getattr(hass.data[DOMAIN]["clients"].get(e.entry_id), "multi", True)
         info["storage"] = None
         try:
@@ -179,6 +181,10 @@ async def ws_info(hass, connection, msg):
                                    "movies": sorted(({"id": m.get("id"), "name": m.get("name", ""), "frames": m.get("frames_number", 0),
                                                       "pine": str(m.get("name", "")).startswith(MOVIE_PREFIX)} for m in movies),
                                                     key=lambda m: -(m["frames"] or 0))}
+            try:
+                info["current"] = await client.current()
+            except TwinklyError:
+                pass
             lay = await client.layout()
             info["layout"] = {"source": lay.get("source"), "synthesized": lay.get("synthesized", False),
                               "coordinates": lay.get("coordinates", [])}
@@ -193,7 +199,7 @@ async def ws_info(hass, connection, msg):
 @websocket_api.websocket_command({
     vol.Required("type"): "pine_card/apply", vol.Required("entry_id"): str, vol.Required("name"): str,
     vol.Required("frames"): str, vol.Required("leds"): int, vol.Required("frames_number"): int,
-    vol.Required("fps"): vol.Coerce(float), vol.Optional("look_id"): str})
+    vol.Required("fps"): vol.Coerce(float), vol.Optional("look_id"): str, vol.Optional("look"): dict})
 @websocket_api.async_response
 async def ws_apply(hass, connection, msg):
     try:
@@ -201,6 +207,10 @@ async def ws_apply(hass, connection, msg):
         raw = base64.b64decode(msg["frames"], validate=True)
         entry = hass.config_entries.async_get_entry(msg["entry_id"])
         _check_upload(raw, msg["leds"], msg["frames_number"], msg["fps"], (entry.data.get("leds", 0) if entry else 0))
+        sent = _clean_look(msg["look"], entry.data.get("leds", 0) if entry else 0) if msg.get("look") else None
+        if sent:
+            for k in ("id", "name", "movie_id", "unique_id"):
+                sent.pop(k, None)
         name = (MOVIE_PREFIX + "".join(ch for ch in msg["name"].strip() if ch.isprintable()))[:32]
         data = await _data(hass)
         looks = data["looks"].get(msg["entry_id"], [])
@@ -214,6 +224,10 @@ async def ws_apply(hass, connection, msg):
             await client.play_movie(res["id"], res["unique_id"])
         if mine:
             mine["movie_id"], mine["unique_id"] = res["id"], res["unique_id"]
+        if sent:      # remember what is on the tree, so every device opens the card with it
+            data.setdefault("last", {})[msg["entry_id"]] = {"look": sent, "name": msg["name"].strip()[:24], "look_id": msg.get("look_id"),
+                                                            "movie_id": res["id"], "unique_id": res["unique_id"]}
+        if mine or sent:
             await hass.data[DOMAIN]["store"].async_save(data)
         connection.send_result(msg["id"], res)
     except (TwinklyError, ValueError) as err:

@@ -22,12 +22,13 @@ export const I18N = {
     tool: "Tool", brush: "Brush", through: "through the tree", rotate: "Rotate", color: "Color", effect: "Effect", speed: "Speed",
     whole: "Whole tree", apply: "Send to tree", lookname: "Name for this look", save: "Save",
     fx_none: "Calm", fx_breathe: "Breathe", fx_twinkle: "Twinkle", fx_flicker: "Flicker",
-    g_none: "Off", g_up: "Up", g_down: "Down", g_spin: "Spin", g_slide: "Slide", g_rise: "Rise",
+    move: "Movement", g_none: "Still", g_up: "Up", g_down: "Down", g_spin: "Spin", g_slide: "Slide", g_rise: "Rise",
     selected: "{n} LEDs selected", layout_real: "measured layout", layout_spiral: "spiral approximation",
     play_tip: "Play on the tree", edit_tip: "Load into editor", del_tip: "Delete", del_q: "Delete “{n}”?",
     uploading: "Sending to the tree …", done: "Done – the tree shows your look.", playing: "“{n}” is playing.",
     need_name: "Please enter a name.", unreachable: "Pine Card is not reachable: {e}",
-    ed_title: "Title (optional)", ed_hide_when_offline: "Hide the card while the tree is not there (seasonal tree)", ed_offline_entity: "Tree light to watch (recommended, no polling)",
+    ed_title: "Title (optional)", ed_inline: "Edit inside the dashboard (off: small preview, tap opens the editor full screen)", open: "Open editor", close: "Close", tap_edit: "Tap to design",
+    on_tree: "On the tree: {n}", on_tree_pine: "On the tree: a Pine look", tree_off: "The tree is off", tree_color: "On the tree: a single colour", tree_playlist: "On the tree: a playlist", tree_app: "On the tree: an effect from the Twinkly app", ed_hide_when_offline: "Hide the card while the tree is not there (seasonal tree)", ed_offline_entity: "Tree light to watch (recommended, no polling)",
     legacy: "This model stores only one animation. Looks are saved here and re-sent when you press ▶.",
     ob_title: "Welcome to Pine Card", ob_text: "Set up your tree once, then come back to this card:",
     ob_1: "Give the tree a fixed IP address in your router.", ob_2: "Open the setup and enter that IP address.", ob_3: "Reload this page.",
@@ -44,12 +45,13 @@ export const I18N = {
     tool: "Werkzeug", brush: "Pinsel", through: "durch den Baum", rotate: "Drehen", color: "Farbe", effect: "Effekt", speed: "Tempo",
     whole: "Ganzer Baum", apply: "Auf den Baum", lookname: "Name für diesen Look", save: "Speichern",
     fx_none: "Ruhig", fx_breathe: "Atmen", fx_twinkle: "Funkeln", fx_flicker: "Flackern",
-    g_none: "Aus", g_up: "Hoch", g_down: "Runter", g_spin: "Drehen", g_slide: "Schieben", g_rise: "Steigen",
+    move: "Bewegung", g_none: "Still", g_up: "Hoch", g_down: "Runter", g_spin: "Drehen", g_slide: "Schieben", g_rise: "Steigen",
     selected: "{n} LEDs gewählt", layout_real: "eingemessenes Layout", layout_spiral: "Spiral-Näherung",
     play_tip: "Auf dem Baum abspielen", edit_tip: "In den Editor laden", del_tip: "Löschen", del_q: "„{n}“ löschen?",
     uploading: "Wird auf den Baum geladen …", done: "Fertig – der Baum zeigt deinen Look.", playing: "„{n}“ läuft.",
     need_name: "Bitte einen Namen eintragen.", unreachable: "Pine Card nicht erreichbar: {e}",
-    ed_title: "Titel (optional)", ed_hide_when_offline: "Karte ausblenden, solange der Baum nicht da ist (Baum nur zur Saison)", ed_offline_entity: "Baum-Licht beobachten (empfohlen, ohne Abfragen)",
+    ed_title: "Titel (optional)", ed_inline: "Direkt im Dashboard bearbeiten (aus: kleine Vorschau, Antippen öffnet Vollbild)", open: "Gestalten öffnen", close: "Schließen", tap_edit: "Antippen zum Gestalten",
+    on_tree: "Auf dem Baum: {n}", on_tree_pine: "Auf dem Baum: ein Pine-Look", tree_off: "Der Baum ist aus", tree_color: "Auf dem Baum: eine Farbe", tree_playlist: "Auf dem Baum: eine Playlist", tree_app: "Auf dem Baum: ein Effekt aus der Twinkly-App", ed_hide_when_offline: "Karte ausblenden, solange der Baum nicht da ist (Baum nur zur Saison)", ed_offline_entity: "Baum-Licht beobachten (empfohlen, ohne Abfragen)",
     legacy: "Dieses Modell speichert nur eine Animation. Looks werden hier gespeichert und bei ▶ neu gesendet.",
     ob_title: "Willkommen bei Pine Card", ob_text: "Richte deinen Baum einmal ein und kehre dann zu dieser Karte zurück:",
     ob_1: "Gib dem Baum im Router eine feste IP-Adresse.", ob_2: "Öffne die Einrichtung und trage die IP-Adresse ein.", ob_3: "Lade diese Seite neu.",
@@ -140,7 +142,7 @@ function ledFactor(i, led, k, N) {
   const p = hash01(i, 1), sp = led.sp || 1, ph = k / N * sp;
   switch (led.fx) {
     case "breathe": return 0.30 + 0.70 * (0.5 + 0.5 * Math.sin(TAU * (ph + p)));
-    case "twinkle": { const s = Math.max(0, Math.sin(TAU * (ph + p))); return 0.18 + 0.82 * Math.pow(s, 8); }
+    case "twinkle": { const s = Math.max(0, Math.sin(TAU * (ph + p))); return 0.45 + 0.55 * Math.pow(s, 8); }   // tree stays lit, sparkles on top
     case "flicker": return Math.min(1, 0.72 + 0.16 * Math.sin(TAU * (3 * sp * k / N + p)) + 0.12 * Math.sin(TAU * (7 * sp * k / N + hash01(i, 2))));
     default: return 1;
   }
