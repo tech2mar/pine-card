@@ -21,6 +21,7 @@ class FakeClient:
         self.avail = 3000
         self.lock = asyncio.Lock()
         self.multi = True
+        self.legacy_uploads = 0
         self.info = {"max_movies": 55, "movie_capacity": 3000, "product_code": "TWS400STP", "fw_family": "F", "led_profile": "RGB"}
         FakeClient.instances.append(self)
 
@@ -44,9 +45,13 @@ class FakeClient:
 
     async def movies(self):
         self._chk()
+        if self.multi is False:
+            raise TwinklyError("/movies: Code 1104")
         return {"movies": list(self.movies_), "available_frames": self.avail}
 
     async def delete_movie(self, mid):
+        gone = [m for m in self.movies_ if m["id"] == mid]
+        self.avail += sum(m.get("frames_number", 0) for m in gone)
         self.movies_ = [m for m in self.movies_ if m["id"] != mid]
 
     async def set_mode(self, mode):
@@ -61,15 +66,23 @@ class FakeClient:
         self.cur = mid
         self.mode = "movie"
 
-    async def upload_movie(self, name, frames, leds, fn, fps):
+    async def upload_movie(self, name, frames, leds, fn, fps, replace=None):
         self._chk()
         if len(frames) != leds * fn * 3:
             raise TwinklyError("Movie size does not match LED count × frames")
-        self.movies_ = [m for m in self.movies_ if m["name"] != name]
-        if len(self.movies_) >= 55:
+        if self.multi is False:
+            self.legacy_uploads += 1
+            return {"id": 0, "unique_id": None}
+        old_id, old_uid = (replace or {}).get("movie_id"), (replace or {}).get("unique_id")
+        replacing = [m for m in self.movies_ if m["name"] == name or
+                     (old_id is not None and m["id"] == old_id and m.get("unique_id") == old_uid)]
+        if len(self.movies_) - len(replacing) >= self.info.get("max_movies", 55):
             raise TwinklyError("The tree has no free movie slot left")
-        if self.avail < fn:
+        free = self.avail + sum(m.get("frames_number", 0) for m in replacing)
+        if free < fn:
             raise TwinklyError("Not enough memory on the tree")
+        self.movies_ = [m for m in self.movies_ if m not in replacing]
+        self.avail = free - fn
         m = {"id": self.next, "name": name, "unique_id": f"U{self.next}", "frames_number": fn}
         self.next += 1
         self.movies_.append(m)
@@ -77,8 +90,18 @@ class FakeClient:
 
 
 def lk(name="Look", **extra):
-    """A valid look as the card sends it."""
+    """The bare design, as sent by the card with apply."""
     return {"name": name, "n": N, "leds": [{"c": [255, 170, 60], "fx": "none", "sp": 1} for _ in range(N)], "global": {"fx": "none", "sp": 1}, **extra}
+
+
+def card_look(name="Look", **extra):
+    """The exact envelope used by the card's _save(): {name, data, id?}."""
+    design = lk(name, **extra)
+    design.pop("name")
+    look = {"name": name, "data": design}
+    if "id" in design:
+        look["id"] = design.pop("id")
+    return look
 
 
 def frames(n=N, k=2):
@@ -139,11 +162,12 @@ async def test_info_tree_offline(setup):
 
 async def test_look_lifecycle(setup, hass):
     entry, ws, fake = setup
-    a = (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("Alpha")))["result"]
-    assert a["id"] and a["name"] == "Alpha"
-    assert (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("alpha")))["error"]["code"] == "duplicate_name"
-    assert (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("  ")))["error"]["code"] == "invalid_name"
-    assert (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("x" * 25)))["error"]["code"] == "invalid_name"
+    a = (await call(ws, "look_save", entry_id=entry.entry_id, look=card_look("Alpha")))["result"]
+    assert a["id"] and a["name"] == "Alpha" and len(a["data"]["leds"]) == N
+    assert (await call(ws, "info"))["result"]["entries"][0]["looks"][0]["data"] == a["data"]
+    assert (await call(ws, "look_save", entry_id=entry.entry_id, look=card_look("alpha")))["error"]["code"] == "duplicate_name"
+    assert (await call(ws, "look_save", entry_id=entry.entry_id, look=card_look("  ")))["error"]["code"] == "invalid_name"
+    assert (await call(ws, "look_save", entry_id=entry.entry_id, look=card_look("x" * 25)))["error"]["code"] == "invalid_name"
     assert "never" in (await call(ws, "look_play", entry_id=entry.entry_id, look_id=a["id"]))["error"]["message"]
 
     r = await call(ws, "apply", entry_id=entry.entry_id, name="Alpha", frames=frames(), leds=N, frames_number=2, fps=1.0, look_id=a["id"])
@@ -151,7 +175,7 @@ async def test_look_lifecycle(setup, hass):
     assert (await call(ws, "look_play", entry_id=entry.entry_id, look_id=a["id"]))["success"]
 
     # Rename -> the old movie disappears on the next upload
-    b = (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("Beta", id=a["id"])))["result"]
+    b = (await call(ws, "look_save", entry_id=entry.entry_id, look=card_look("Beta", id=a["id"])))["result"]
     assert b["movie_id"] == r["result"]["id"]
     await call(ws, "apply", entry_id=entry.entry_id, name="Beta", frames=frames(), leds=N, frames_number=2, fps=1.0, look_id=a["id"])
     assert [m["name"] for m in fake.movies_] == ["Pine Beta"]
@@ -194,11 +218,40 @@ async def test_apply_storage_and_slots(setup):
     assert "slot" in (await call(ws, "apply", entry_id=entry.entry_id, name="V", frames=frames(), leds=N, frames_number=2, fps=1.0))["error"]["message"]
 
 
+async def test_device_max_movies_controls_upload_limit(setup):
+    entry, ws, fake = setup
+    fake.movies_ = [{"id": 1, "name": "Existing", "unique_id": "u", "frames_number": 2}]
+    fake.info["max_movies"] = 1
+    full = await call(ws, "apply", entry_id=entry.entry_id, name="New", frames=frames(),
+                      leds=N, frames_number=2, fps=1.0)
+    assert not full["success"] and "slot" in full["error"]["message"] and len(fake.movies_) == 1
+    fake.info["max_movies"] = 56
+    fake.movies_ = [{"id": i, "name": f"F{i}", "unique_id": f"u{i}", "frames_number": 0} for i in range(55)]
+    assert (await call(ws, "info"))["result"]["entries"][0]["storage"]["max"] == 56
+    accepted = await call(ws, "apply", entry_id=entry.entry_id, name="New", frames=frames(),
+                          leds=N, frames_number=2, fps=1.0)
+    assert accepted["success"] and len(fake.movies_) == 56
+
+
 async def test_tree_offline_on_apply(setup):
     entry, ws, fake = setup
     fake.fail = True
     r = await call(ws, "apply", entry_id=entry.entry_id, name="X", frames=frames(), leds=N, frames_number=2, fps=1.0)
     assert not r["success"]
+
+
+async def test_failed_replacement_keeps_previous_movie(setup):
+    entry, ws, fake = setup
+    saved = (await call(ws, "look_save", entry_id=entry.entry_id, look=card_look("Keep")))["result"]
+    first = await call(ws, "apply", entry_id=entry.entry_id, name="Keep", frames=frames(),
+                       leds=N, frames_number=2, fps=1.0, look_id=saved["id"])
+    assert first["success"]
+    fake.avail = 0  # replacing frees two frames, but the new version needs three
+    failed = await call(ws, "apply", entry_id=entry.entry_id, name="Keep", frames=frames(k=3),
+                        leds=N, frames_number=3, fps=1.0, look_id=saved["id"])
+    assert not failed["success"] and "memory" in failed["error"]["message"]
+    assert [m["id"] for m in fake.movies_] == [first["result"]["id"]]
+    assert (await call(ws, "look_play", entry_id=entry.entry_id, look_id=saved["id"]))["success"]
 
 
 async def test_non_admin_rejected(hass, hass_ws_client, hass_admin_user, hass_read_only_access_token):
@@ -247,6 +300,47 @@ async def test_unload(setup, hass):
     assert "unique" not in hass.data[DOMAIN]["clients"] and entry.entry_id not in hass.data[DOMAIN]["clients"]
 
 
+async def test_removing_the_entry_frees_looks_and_movies(setup, hass):
+    entry, ws, fake = setup
+    saved = (await call(ws, "look_save", entry_id=entry.entry_id, look=card_look("Orphan")))["result"]
+    r = await call(ws, "apply", entry_id=entry.entry_id, name="Orphan", frames=frames(),
+                    leds=N, frames_number=2, fps=1.0, look_id=saved["id"])
+    assert r["success"] and fake.movies_
+    with patch("custom_components.pine_card.TwinklyClient", return_value=fake):  # the removal talks to the same tree
+        assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    stored = hass.data[DOMAIN]["data"]
+    assert entry.entry_id not in stored["looks"] and entry.entry_id not in stored.get("last", {})
+    assert fake.movies_ == []
+
+
+async def test_removing_an_unreachable_entry_still_forgets_the_looks(setup, hass):
+    entry, ws, fake = setup
+    assert (await call(ws, "look_save", entry_id=entry.entry_id, look=card_look("Gone")))["success"]
+    fake.fail = True
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.entry_id not in hass.data[DOMAIN]["data"]["looks"]
+
+
+async def test_look_save_needs_a_tree_that_is_set_up(setup, hass):
+    entry, ws, _ = setup
+    r = await call(ws, "look_save", entry_id="nope", look=card_look("Nowhere"))
+    assert r["error"]["code"] == "unknown_entry" and "nope" not in hass.data[DOMAIN]["data"]["looks"]
+
+
+async def test_play_look_service_reports_a_clear_error(setup, hass):
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers.service import async_get_all_descriptions
+    entry, ws, fake = setup
+    with pytest.raises(HomeAssistantError, match="not set up"):
+        await hass.services.async_call(DOMAIN, "play_look", {"entry_id": "nope", "look_id": "x"}, blocking=True)
+    with pytest.raises(HomeAssistantError, match="Look not found"):
+        await hass.services.async_call(DOMAIN, "play_look", {"entry_id": entry.entry_id, "look_id": "x"}, blocking=True)
+    fields = (await async_get_all_descriptions(hass))[DOMAIN]["play_look"]["fields"]
+    assert fields["entry_id"]["selector"] == {"config_entry": {"integration": "pine_card"}}
+
+
 async def test_config_flow_wled_gets_clear_message(hass):
     class W(FakeClient):
         wled = True
@@ -276,9 +370,20 @@ async def test_legacy_model_reports_single_movie(setup):
     # in this test FakeClient is the same object as in the entry
     e = (await call(ws, "info"))["result"]["entries"][0]
     assert e["multi"] is False
-    a = (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("Alt")))["result"]
+    a = (await call(ws, "look_save", entry_id=entry.entry_id, look=card_look("Alt")))["result"]
     r = await call(ws, "look_play", entry_id=entry.entry_id, look_id=a["id"])
     assert "only one movie" in r["error"]["message"]
+
+
+async def test_legacy_saved_look_can_be_sent_twice(setup):
+    entry, ws, fake = setup
+    fake.multi = False
+    saved = (await call(ws, "look_save", entry_id=entry.entry_id, look=card_look("Alt")))["result"]
+    for _ in range(2):
+        r = await call(ws, "apply", entry_id=entry.entry_id, name="Alt", frames=frames(),
+                       leds=N, frames_number=2, fps=1.0, look_id=saved["id"])
+        assert r["success"], r
+    assert fake.legacy_uploads == 2 and fake.movies_ == []
 
 
 async def test_info_reports_storage(setup):
@@ -377,21 +482,38 @@ async def test_dhcp_ignores_unknown_devices_quietly(hass):
     (lambda l: l["leds"][0].update(c=[300, 0, 0]), "invalid_look"),                              # colour out of range
     (lambda l: l["leds"][0].update(c=[1, 2]), "invalid_look"),
     (lambda l: l["leds"][0].update(fx="<img src=x onerror=alert(1)>"), "invalid_look"),          # unknown effect
+    (lambda l: l["leds"][0].update(fx=[]), "invalid_look"),                                     # unhashable effect
+    (lambda l: l["leds"].__setitem__(0, 1), "invalid_look"),                                    # LED entry is not an object
     (lambda l: l.update(**{"global": {"fx": "explode", "sp": 1}}), "invalid_look"),
+    (lambda l: l.update(**{"global": [1]}), "invalid_look"),
     (lambda l: l["leds"][0].update(sp=99), "invalid_look"),
 ])
 async def test_look_save_rejects_malformed_looks(setup, mutate, code):
     entry, ws, _ = setup
     look = lk("Bad")
     mutate(look)
-    assert (await call(ws, "look_save", entry_id=entry.entry_id, look=look))["error"]["code"] == code
+    look.pop("name")
+    assert (await call(ws, "look_save", entry_id=entry.entry_id, look={"name": "Bad", "data": look}))["error"]["code"] == code
     assert (await call(ws, "info"))["result"]["entries"][0]["looks"] == []
 
 
 async def test_look_save_keeps_only_known_fields_and_cleans_the_name(setup):
     entry, ws, _ = setup
-    saved = (await call(ws, "look_save", entry_id=entry.entry_id, look=lk("Cl\x00ean", junk={"a": 1}, **{"global": {"fx": "slide", "sp": 2}})))["result"]
-    assert saved["name"] == "Clean" and "junk" not in saved and saved["global"] == {"fx": "slide", "sp": 2}
+    look = card_look("Cl\x00ean", junk={"a": 1}, **{"global": {"fx": "slide", "sp": 2}})
+    look["junk"] = {"also": "ignored"}
+    saved = (await call(ws, "look_save", entry_id=entry.entry_id, look=look))["result"]
+    assert saved["name"] == "Clean" and "junk" not in saved and "junk" not in saved["data"]
+    assert saved["data"]["global"] == {"fx": "slide", "sp": 2}
+
+
+@pytest.mark.parametrize("bad_id", [None, 7, [], {}, "client-chosen"])
+async def test_look_save_ignores_invalid_ids_and_client_movie_metadata(setup, bad_id):
+    entry, ws, _ = setup
+    look = card_look("Safe")
+    look.update(id=bad_id, movie_id=99, unique_id="forged")
+    saved = (await call(ws, "look_save", entry_id=entry.entry_id, look=look))["result"]
+    assert isinstance(saved["id"], str) and saved["id"] != bad_id
+    assert "movie_id" not in saved and "unique_id" not in saved
 
 
 @pytest.mark.parametrize("kw", [

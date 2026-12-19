@@ -35,3 +35,14 @@ jobs:
         run: pip install $(python -c "import json,os,homeassistant.components.frontend as f; print(' '.join(json.load(open(os.path.join(os.path.dirname(f.__file__),'manifest.json')))['requirements']))")
       - run: node tests/core.test.mjs
       - run: python -m pytest -q
+      - run: npm install --no-save --package-lock=false playwright
+      - run: npx playwright install --with-deps chromium
+      - name: Browser smoke test (touch, editor, save contract)
+        run: node tools/smoke_test.cjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pine-card-smoke"
+      - name: Upload browser screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pine-card-browser-smoke
+          path: ${{ runner.temp }}/pine-card-smoke
+          if-no-files-found: ignore

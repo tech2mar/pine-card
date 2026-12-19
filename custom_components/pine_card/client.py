@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import ipaddress
 import os
 import uuid
 from typing import Any
@@ -19,7 +20,12 @@ class TwinklyClient:
         self.host = host
         self._s = session
         self._token: str | None = None
-        self._base = f"http://{host}/xled/v1"
+        try:
+            url_host = f"[{host}]" if ipaddress.ip_address(host).version == 6 else host
+        except ValueError:
+            url_host = host  # host name or an explicit IPv4 port (the latter is used by the fake tree)
+        self._origin = f"http://{url_host}"
+        self._base = f"{self._origin}/xled/v1"
         self.lock = asyncio.Lock()
         self.multi: bool | None = None   # True: device stores several movies (/movies); False: only one (older models)
         self.info: dict = {}
@@ -35,7 +41,8 @@ class TwinklyClient:
             headers["Content-Type"] = "application/octet-stream"
         try:
             async with self._s.request(method, self._base + path, json=json, data=data, headers=headers,
-                                       timeout=aiohttp.ClientTimeout(total=60)) as r:
+                                       # uploads carry a lot of data; the other requests are tiny reads of a local device
+                                       timeout=aiohttp.ClientTimeout(total=60 if data is not None else 10)) as r:
                 if r.status == 401 and auth and _retry:
                     self._token = None
                     return await self._raw(method, path, json=json, data=data, auth=auth, _retry=False)
@@ -61,7 +68,7 @@ class TwinklyClient:
     async def is_wled(self) -> bool:
         """Detect WLED devices (not supported yet) so setup can show a clear message."""
         try:
-            async with self._s.get(f"http://{self.host}/json/info", timeout=aiohttp.ClientTimeout(total=8)) as r:
+            async with self._s.get(f"{self._origin}/json/info", timeout=aiohttp.ClientTimeout(total=8)) as r:
                 j = await r.json(content_type=None)
             return isinstance(j, dict) and "ver" in j and "leds" in j
         except (aiohttp.ClientError, TimeoutError, ValueError):
@@ -121,8 +128,9 @@ class TwinklyClient:
         await self._raw("POST", "/movies/current", json=body)
         await self.set_mode("movie")
 
-    async def upload_movie(self, name: str, frames: bytes, leds: int, frames_number: int, fps: float) -> dict:
-        """Upload an rgb_raw movie; movies with the same name are deleted first. Returns {id, unique_id}."""
+    async def upload_movie(self, name: str, frames: bytes, leds: int, frames_number: int, fps: float,
+                           replace: dict | None = None) -> dict:
+        """Upload an rgb_raw movie, replacing the same-named movie or `replace`. Returns {id, unique_id}."""
         if len(frames) != leds * frames_number * 3:
             raise TwinklyError("Movie size does not match LED count × frames")
         await self._ensure()
@@ -132,22 +140,36 @@ class TwinklyClient:
             await self._raw("POST", "/led/movie/full", data=frames)
             return {"id": 0, "unique_id": None}
         listing = await self.movies()
-        for m in listing.get("movies", []):
-            if m.get("name") == name:
-                await self.delete_movie(m["id"])
-        listing = await self.movies()
-        if len(listing.get("movies", [])) >= 55:
-            raise TwinklyError("The tree has no free movie slot left (max. 55). Please delete old looks.")
-        if listing.get("available_frames", frames_number) < frames_number:
-            raise TwinklyError(f"Not enough memory on the tree: {listing.get('available_frames')} frames free, {frames_number} needed. Please delete old looks.")
+        movies = listing.get("movies", [])
+        old_id, old_uid = (replace or {}).get("movie_id"), (replace or {}).get("unique_id")
+        replacing = [m for m in movies if m.get("name") == name or
+                     (old_id is not None and m.get("id") == old_id and m.get("unique_id") == old_uid)]
+        # Check before deleting anything: the movies being replaced free their slots and frames.
+        max_movies = self.info.get("max_movies", 55)
+        if len(movies) - len(replacing) >= max_movies:
+            raise TwinklyError(f"The tree has no free movie slot left (max. {max_movies}). Please delete old looks.")
+        free = listing.get("available_frames", frames_number) + sum(m.get("frames_number", 0) or 0 for m in replacing)
+        if free < frames_number:
+            raise TwinklyError(f"Not enough memory on the tree: {free} frames free, {frames_number} needed. Please delete old looks.")
+        for m in replacing:
+            await self.delete_movie(m["id"])
         uid = str(uuid.uuid4()).upper()
         new = await self._raw("POST", "/movies/new", json={
             "name": name, "unique_id": uid, "descriptor_type": "rgb_raw",
             "leds_per_frame": leds, "frames_number": frames_number, "fps": fps})
-        await self._raw("POST", "/movies/full", data=frames)
         movie_id = new.get("id")
         if movie_id is None:
             for m in (await self.movies()).get("movies", []):
                 if m.get("unique_id") == uid:
                     movie_id = m["id"]
+        try:
+            await self._raw("POST", "/movies/full", data=frames)
+        except Exception:
+            # /movies/new has already allocated a slot: do not leave a movie without frame data behind.
+            if movie_id is not None:
+                try:
+                    await self.delete_movie(movie_id)
+                except TwinklyError:
+                    pass
+            raise
         return {"id": movie_id, "unique_id": uid}

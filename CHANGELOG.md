@@ -2,6 +2,22 @@
 
 All notable changes to Pine Card. Newest first.
 
+## 0.4.2 – saving looks works again, safer uploads
+
+- Saving a look from the card works again. Since 0.3.0 the integration rejected every save with "wrong number of LEDs".
+- A saved look can be sent to a tree that stores only one animation every time, not just the first time.
+- A new version of a look is checked before the old movie is removed: if it does not fit, the old look stays on the tree and can still be played. A failed upload leaves no empty movie behind.
+- Trees with more or fewer than 55 movie slots are handled with their own limit.
+- Removing a tree in Home Assistant deletes its looks and frees its movies on the tree.
+- The `pine_card.play_look` service reports a clear error in the automation instead of an error trace, and the tree can be picked from a list.
+- The card shows the tree again without a page reload once a tree has been set up, and no longer reports errors in the browser log when it is attached again.
+- The integration waits at most 10 seconds for a tree that does not answer (uploads: 60 seconds).
+- Addresses of the IPv6 form work.
+- Malformed look data is rejected with a clear message instead of an error in the log; the integration assigns look ids itself.
+- Small fixes: film ids and "Undo" are shown correctly in both languages.
+
+**Why:** a code audit on 19 December 2026 found that a hardening change had broken the save function, and a few weaker places in rarely used paths.
+
 ## 0.4.1 – brighter twinkle, effects for the whole tree
 
 - Twinkle keeps the tree lit (45 % instead of 18 % between sparkles); with Spin the tree no longer goes almost black.

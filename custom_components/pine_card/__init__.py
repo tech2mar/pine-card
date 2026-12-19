@@ -12,7 +12,7 @@ from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
@@ -35,7 +35,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 FX_IDS = {"none", "breathe", "twinkle", "flicker"}
 GLOBAL_FX_IDS = {"none", "up", "down", "spin", "slide", "rise"}
 MAX_LEDS = 2000
@@ -48,26 +48,34 @@ def _bad(msg: str) -> ValueError:
 
 
 def _clean_look(look: dict, leds_expected: int) -> dict:
-    """Keeps only what a look consists of and checks it, so a bad client can never store or upload junk."""
+    """Keep only the design itself and reject malformed values with a controlled error."""
+    if not isinstance(look, dict):
+        raise _bad("Look must be an object")
     items = look.get("leds")
     if not isinstance(items, list) or not 1 <= len(items) <= MAX_LEDS or (leds_expected and len(items) != leds_expected):
         raise _bad("Look has the wrong number of LEDs")
+    def number(value):
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+
     out = []
     for l in items:
-        c, fx, sp = (l or {}).get("c"), (l or {}).get("fx", "none"), (l or {}).get("sp", 1)
-        if not (isinstance(c, list) and len(c) == 3 and all(isinstance(v, (int, float)) and 0 <= v <= 255 for v in c)):
+        if not isinstance(l, dict):
+            raise _bad("LED entries must be objects")
+        c, fx, sp = l.get("c"), l.get("fx", "none"), l.get("sp", 1)
+        if not (isinstance(c, list) and len(c) == 3 and all(number(v) and 0 <= v <= 255 for v in c)):
             raise _bad("Invalid LED colour")
-        if fx not in FX_IDS or not isinstance(sp, (int, float)) or not 0 < sp <= 8:
+        if not isinstance(fx, str) or fx not in FX_IDS or not number(sp) or not 0 < sp <= 8:
             raise _bad("Invalid LED effect")
         out.append({"c": [round(v) for v in c], "fx": fx, "sp": sp})
-    g = look.get("global") or {}
-    if g.get("fx", "none") not in GLOBAL_FX_IDS or not isinstance(g.get("sp", 1), (int, float)) or not 0 < g.get("sp", 1) <= 8:
+    g = look.get("global", {})
+    if g is None:
+        g = {}
+    if not isinstance(g, dict):
+        raise _bad("Global effect must be an object")
+    gfx, gsp = g.get("fx", "none"), g.get("sp", 1)
+    if not isinstance(gfx, str) or gfx not in GLOBAL_FX_IDS or not number(gsp) or not 0 < gsp <= 8:
         raise _bad("Invalid global effect")
-    clean = {"n": len(out), "leds": out, "global": {"fx": g.get("fx", "none"), "sp": g.get("sp", 1)}}
-    for k in ("id", "name", "movie_id", "unique_id"):
-        if k in look:
-            clean[k] = look[k]
-    return clean
+    return {"n": len(out), "leds": out, "global": {"fx": gfx, "sp": gsp}}
 
 
 def _check_upload(raw: bytes, leds: int, frames: int, fps: float, leds_expected: int) -> None:
@@ -92,7 +100,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     websocket_api.async_register_command(hass, ws_movie_delete)
 
     async def play_look(call: ServiceCall) -> None:
-        await _play(hass, call.data["entry_id"], call.data["look_id"])
+        try:
+            await _play(hass, call.data["entry_id"], call.data["look_id"])
+        except TwinklyError as err:   # a clear message in the automation instead of an error trace
+            raise HomeAssistantError(str(err)) from err
 
     hass.services.async_register(DOMAIN, "play_look", play_look, vol.Schema({
         vol.Required("entry_id"): str, vol.Required("look_id"): str}))
@@ -113,6 +124,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN]["clients"].pop(entry.entry_id, None)
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Forget the entry's looks and take its movies off the tree, so their slots and frames are free again."""
+    data = await _data(hass)
+    looks = data["looks"].pop(entry.entry_id, [])
+    data.get("last", {}).pop(entry.entry_id, None)
+    await hass.data[DOMAIN]["store"].async_save(data)
+    if not any(m.get("movie_id") is not None for m in looks):
+        return
+    client = TwinklyClient(entry.data[CONF_HOST], async_get_clientsession(hass))
+    try:
+        await client.gestalt()
+        if not client.multi:
+            return
+        for look in looks:
+            for m in (await client.movies()).get("movies", []):
+                if m["id"] == look["movie_id"] and m.get("unique_id") == look.get("unique_id"):
+                    await client.delete_movie(m["id"])
+    except TwinklyError as err:
+        _LOGGER.warning("Could not remove the movies of %s from the tree: %s", entry.title, err)
 
 
 async def _data(hass: HomeAssistant) -> dict:
@@ -208,19 +240,12 @@ async def ws_apply(hass, connection, msg):
         entry = hass.config_entries.async_get_entry(msg["entry_id"])
         _check_upload(raw, msg["leds"], msg["frames_number"], msg["fps"], (entry.data.get("leds", 0) if entry else 0))
         sent = _clean_look(msg["look"], entry.data.get("leds", 0) if entry else 0) if msg.get("look") else None
-        if sent:
-            for k in ("id", "name", "movie_id", "unique_id"):
-                sent.pop(k, None)
         name = (MOVIE_PREFIX + "".join(ch for ch in msg["name"].strip() if ch.isprintable()))[:32]
         data = await _data(hass)
         looks = data["looks"].get(msg["entry_id"], [])
         mine = next((x for x in looks if x["id"] == msg.get("look_id")), None)
         async with client.lock:
-            if mine and mine.get("movie_id") is not None:       # remove this look's previous movie (e.g. after renaming)
-                for m in (await client.movies()).get("movies", []):
-                    if m["id"] == mine["movie_id"] and m.get("unique_id") == mine.get("unique_id"):
-                        await client.delete_movie(m["id"])
-            res = await client.upload_movie(name, raw, msg["leds"], msg["frames_number"], msg["fps"])
+            res = await client.upload_movie(name, raw, msg["leds"], msg["frames_number"], msg["fps"], replace=mine)
             await client.play_movie(res["id"], res["unique_id"])
         if mine:
             mine["movie_id"], mine["unique_id"] = res["id"], res["unique_id"]
@@ -240,31 +265,35 @@ async def ws_apply(hass, connection, msg):
 @websocket_api.async_response
 async def ws_look_save(hass, connection, msg):
     data = await _data(hass)
-    looks = data["looks"].setdefault(msg["entry_id"], [])
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    if entry is None:      # looks belong to a tree that is set up
+        connection.send_error(msg["id"], "unknown_entry", "Tree is not set up")
+        return
+    looks = data["looks"].setdefault(msg["entry_id"], [])
+    raw = msg["look"]
     try:
-        look = _clean_look(msg["look"], entry.data.get("leds", 0) if entry else 0)
+        # The card wraps the actual design in `data`; keep that envelope in the store.
+        cleaned = _clean_look(raw.get("data") or {}, entry.data.get("leds", 0) if entry else 0)
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_look", str(err))
         return
-    name = "".join(ch for ch in str(look.get("name", "")).strip() if ch.isprintable())
+    name = "".join(ch for ch in str(raw.get("name", "")).strip() if ch.isprintable())
     if not name or len(name) > 24:
         connection.send_error(msg["id"], "invalid_name", "Name: 1–24 characters")
         return
-    if len(looks) >= MAX_LOOKS and not any(x["id"] == look.get("id") for x in looks):
+    requested_id = raw.get("id")
+    existing = next((x for x in looks if isinstance(requested_id, str) and x["id"] == requested_id), None)
+    if len(looks) >= MAX_LOOKS and existing is None:
         connection.send_error(msg["id"], "too_many_looks", f"At most {MAX_LOOKS} looks")
         return
-    look["name"] = name
-    if any(x["name"].lower() == name.lower() and x["id"] != look.get("id") for x in looks):
+    if any(x["name"].lower() == name.lower() and x is not existing for x in looks):
         connection.send_error(msg["id"], "duplicate_name", "This name already exists")
         return
-    look.setdefault("id", uuid.uuid4().hex[:10])
-    for i, x in enumerate(looks):
-        if x["id"] == look["id"]:
-            look.setdefault("movie_id", x.get("movie_id"))
-            look.setdefault("unique_id", x.get("unique_id"))
-            looks[i] = look
-            break
+    look = {"id": existing["id"] if existing else uuid.uuid4().hex[:10], "name": name, "data": cleaned}
+    if existing:
+        # Movie identity belongs to the server-side look, never to a client-supplied payload.
+        look["movie_id"], look["unique_id"] = existing.get("movie_id"), existing.get("unique_id")
+        looks[looks.index(existing)] = look
     else:
         looks.append(look)
     await hass.data[DOMAIN]["store"].async_save(data)

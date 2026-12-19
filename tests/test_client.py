@@ -38,6 +38,33 @@ async def run(port):
         cur = await c.current()      # what is on the tree: read only
         assert cur["mode"] == "movie" and cur["movie_id"] == r2["id"] and cur["unique_id"] == r2["unique_id"], cur
         await c.set_mode("off"); assert (await c.current())["mode"] == "off"
+        # A replacement that still does not fit after reclaiming its two old frames must not delete the old movie.
+        fake_set({"avail": 0})
+        try:
+            await c.upload_movie("Pine Test", bytes([1, 2, 3] * 400 * 3), 400, 3, 1.0, replace=r2)
+            raise SystemExit("too-large replacement should have failed")
+        except client.TwinklyError: pass
+        st = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/xled/v1/__state", data=b"{}", headers={"X-Auth-Token": c._token})))
+        assert [m["id"] for m in st["movies"]] == [r2["id"]], st
+        # If the frame upload fails after /movies/new, the incomplete new movie is cleaned up.
+        fake_set({"avail": 3000, "fail_full": True})
+        try:
+            await c.upload_movie("Pine Broken", bytes([1, 2, 3] * 400 * 2), 400, 2, 1.0)
+            raise SystemExit("failed frame upload should have raised")
+        except client.TwinklyError: pass
+        fake_set({"fail_full": False})
+        st = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/xled/v1/__state", data=b"{}", headers={"X-Auth-Token": c._token})))
+        assert [m["name"] for m in st["movies"]] == ["Pine Test"] and st["avail"] == 3000, st
+        # The device-reported slot limit wins, both below and above the old hard-coded 55.
+        fake_set({"max_movies": 1}); await c.gestalt()
+        try:
+            await c.upload_movie("Pine Other", bytes([1, 2, 3] * 400 * 2), 400, 2, 1.0)
+            raise SystemExit("device slot limit should have failed")
+        except client.TwinklyError as err: assert "max. 1" in str(err)
+        fake_set({"max_movies": 56}); await c.gestalt()
+        await c._raw("POST", "/__fill", json={"n": 54, "frames": 0})
+        await c.upload_movie("Pine Other", bytes([1, 2, 3] * 400 * 2), 400, 2, 1.0)
+        assert len((await c.movies())["movies"]) == 56
 
 
 def _run_all():
@@ -52,6 +79,29 @@ def _run_all():
 
 def test_client_against_fake(socket_enabled):
     _run_all()
+
+
+def test_reads_wait_less_long_than_uploads():
+    seen = []
+    class Session:
+        def request(self, method, url, **kw):
+            seen.append((kw.get("data") is not None, kw["timeout"].total))
+            raise aiohttp.ClientError("stop here")
+    async def run():
+        c = client.TwinklyClient("127.0.0.1", Session())
+        for body in (None, b"x"):
+            try:
+                await c._raw("POST", "/x", data=body, auth=False)
+            except client.TwinklyError:
+                pass
+    asyncio.run(run())
+    assert seen == [(False, 10), (True, 60)], seen
+
+
+def test_ipv6_url_is_bracketed():
+    c = client.TwinklyClient("2001:db8::1", None)
+    assert c._origin == "http://[2001:db8::1]"
+    assert c._base == "http://[2001:db8::1]/xled/v1"
 
 
 if __name__ == "__main__":

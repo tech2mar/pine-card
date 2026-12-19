@@ -2,7 +2,7 @@
 import base64, json, os, sys, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-STATE = {"legacy": False, "legacy_movie": None, "legacy_cfg": None, "avail": 3000, "token": None, "movies": [], "mode": "movie", "current": None, "next": 1, "pending": None, "frames": {}, "log": []}
+STATE = {"legacy": False, "legacy_movie": None, "legacy_cfg": None, "avail": 3000, "max_movies": 55, "token": None, "movies": [], "mode": "movie", "current": None, "next": 1, "pending": None, "frames": {}, "log": []}
 LEDS = 400
 
 
@@ -24,7 +24,7 @@ class H(BaseHTTPRequestHandler):
         p = self.path.split("/xled/v1", 1)[-1]; STATE["log"].append(("GET", p))
         if p == "/gestalt":
             g = {"product_code": "TWS400STP", "device_name": "Christmas tree", "number_of_led": LEDS, "mac": "aa:bb", "code": 1000}
-            if not STATE["legacy"]: g["max_movies"] = 55; g["movie_capacity"] = 3382
+            if not STATE["legacy"]: g["max_movies"] = STATE["max_movies"]; g["movie_capacity"] = 3382
             return self._send(g)
         if p == "/fw/version": return self._send({"version": "2.8.18", "code": 1000})
         if not self._auth(): return
@@ -65,6 +65,7 @@ class H(BaseHTTPRequestHandler):
             STATE["next"] += 1; STATE["movies"].append(m); STATE["pending"] = m; STATE["avail"] -= j["frames_number"]
             return self._send({"id": m["id"], "code": 1000})
         if p == "/movies/full":
+            if STATE.get("fail_full"): return self._send({"code": 1103}, 400)
             m = STATE["pending"]; need = m["frames_number"] * m["leds_per_frame"] * 3
             if len(raw) != need: return self._send({"code": 1103}, 400)
             STATE["frames"][m["id"]] = raw; return self._send({"code": 1000, "frames_number": m["frames_number"]})
@@ -81,4 +82,6 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1]) if len(sys.argv) > 1 else 8766), H).serve_forever()
+    # reachable from other devices only on request (FAKE_TWINKLY_PUBLIC=1): the fake has unauthenticated test endpoints
+    host = "0.0.0.0" if os.environ.get("FAKE_TWINKLY_PUBLIC") else "127.0.0.1"
+    ThreadingHTTPServer((host, int(sys.argv[1]) if len(sys.argv) > 1 else 8766), H).serve_forever()

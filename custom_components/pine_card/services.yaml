@@ -2,5 +2,16 @@ play_look:
   name: Play look
   description: Plays a saved look on the tree (for automations).
   fields:
-    entry_id: {name: Tree, description: Config entry ID of the tree, required: true, selector: {text: {}}}
-    look_id: {name: Look, description: ID of the saved look, required: true, selector: {text: {}}}
+    entry_id:
+      name: Tree
+      description: The tree to play the look on.
+      required: true
+      selector:
+        config_entry:
+          integration: pine_card
+    look_id:
+      name: Look
+      description: ID of the saved look. The look must have been sent to the tree once.
+      required: true
+      selector:
+        text: {}

@@ -12,8 +12,16 @@ const hass = { get states() { return window.__states; }, callWS: async m => { ca
   if (P.get("late") === "1" && m.type === "pine_card/info") await new Promise(r => setTimeout(r, 1200));
   if (m.type === "pine_card/info") return window.__wrapInfo(m, { entries: [{ entry_id: "e1", title: "Christmas tree", host: "x", leds: 400, turns: 9, bottom_first: true,
       layout: { synthesized: true, source: "2d", coordinates: [] }, shape: P.get("shape") || "tree", columns: +(P.get("columns") || 20), serpentine: true, multi: true, storage: { used: 17, max: 55, free_frames: 1940 }, looks, current: window.__current || null, last: window.__last || null }] });
-  if (m.type === "pine_card/look_save") { const l = { ...m.look, id: "L1" }; looks.splice(0, looks.length, l); return l; }
-  if (m.type === "pine_card/apply") return { id: 16, unique_id: "U" };
+  if (m.type === "pine_card/look_save") {
+    const d = m.look?.data;
+    if (typeof m.look?.name !== "string" || !d || !Array.isArray(d.leds) || d.leds.length !== 400 || !d.global) throw new Error("invalid_look");
+    const l = { id: m.look.id || "L1", name: m.look.name, data: JSON.parse(JSON.stringify(d)), movie_id: null, unique_id: null };
+    looks.splice(0, looks.length, l); return l;
+  }
+  if (m.type === "pine_card/apply") {
+    if (!m.look || !Array.isArray(m.look.leds) || m.look.leds.length !== 400) throw new Error("invalid_look");
+    return { id: 16, unique_id: "U" };
+  }
   return true; } };
 const c = document.createElement("pine-card"); c.setConfig({ title: "Christmas tree", ...(P.get("prev") === "1" ? {} : { inline: true }), ...(P.get("hide") === "1" ? { hide_when_offline: true } : {}), ...(P.get("ent") ? { offline_entity: P.get("ent") } : {}) }); if (P.get("playing") === "1") window.__current = { mode: "movie", movie_id: 7, unique_id: "U7", name: "Pine Warm glow" };
 if (P.get("app") === "1") window.__current = { mode: "effect" };

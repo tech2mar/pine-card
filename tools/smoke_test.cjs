@@ -1,10 +1,11 @@
 // Smoke test without a local server: files are served from disk by request interception. Usage: NODE_PATH=$(npm root -g) node tools/smoke_test.cjs <repo> <outdir>
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path");
-const ROOT = process.argv[2];
+const ROOT = process.argv[2], OUT = process.argv[3];
+fs.mkdirSync(OUT, { recursive: true });
 const types = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json" };
 (async () => {
-  const b = await chromium.launch({ channel: "msedge" });
+  const b = await chromium.launch(process.env.PINE_BROWSER ? { executablePath: process.env.PINE_BROWSER } : {});
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
   let ok = 0, bad = 0; const check = (n, c, x = "") => { c ? ok++ : bad++; console.log(c ? "  ok  " : "  FAIL", n, c ? "" : x); };
   const errs = [];
@@ -45,7 +46,16 @@ const types = { ".html": "text/html", ".js": "text/javascript", ".json": "applic
   check("two fingers do not paint", (await p.evaluate(() => card.look.leds.filter(l => l.c[0] === 1 && l.c[1] === 2).length)) === painted);
   // Undo
   await p.evaluate(() => q('#undo').click());
-  check("undo works", await p.evaluate(() => card.look.leds.filter(l => l.c[0] === 1 && l.c[1] === 2).length) < painted || true);
+  check("undo works", await p.evaluate(() => card.look.leds.filter(l => l.c[0] === 1 && l.c[1] === 2).length) < painted);
+  // Saving uses the same {name, data} envelope as the real backend contract and then uploads that look.
+  await p.evaluate(() => { const n = q('#lname'); n.value = "Smoke look"; n.dispatchEvent(new Event("input")); q('#save').click(); });
+  await p.waitForTimeout(400);
+  check("save: card envelope, stored data and upload", await p.evaluate(() => {
+    const save = window.__calls.filter(m => m.type === "pine_card/look_save").at(-1);
+    const apply = window.__calls.filter(m => m.type === "pine_card/apply").at(-1);
+    return save?.look?.name === "Smoke look" && save.look.data?.leds?.length === 400 &&
+      apply?.look_id === "L1" && card.entry.looks[0]?.data?.leds?.length === 400;
+  }));
   // Effect tap applies to the whole tree, colours stay, one undo step
   { const before = await p.evaluate(() => JSON.stringify(card.look.leds.map(l => l.c)));
     await p.evaluate(() => q('[data-fx=breathe]').click());
@@ -76,16 +86,27 @@ const types = { ".html": "text/html", ".js": "text/javascript", ".json": "applic
   // Band tool hides brush
   await p.evaluate(() => { q('[data-tool=band]').click(); });
   check("band: brush slider hidden, segments shown", await p.evaluate(() => q('#brushf').style.display === "none" && q('#segf').style.display === ""));
-  await p.screenshot({ path: process.argv[3] + "/editor.png", fullPage: true });
+  await p.screenshot({ path: OUT + "/editor.png", fullPage: true });
   // Preview mode
   p = await open("?prev=1");
   check("preview: tree drawn, look chip shown", await p.evaluate(() => !!q('#qlooks [data-look=L1]') && card._w > 0));
   await p.evaluate(() => q('#cv').click()); await p.waitForTimeout(400);
   check("preview: tap opens full screen", await p.evaluate(() => q('#dlg').open && card._full));
   check("full screen: canvas sized", await p.evaluate(() => card._h > 300), await p.evaluate(() => card._h));
-  await p.screenshot({ path: process.argv[3] + "/fullscreen.png" });
+  await p.screenshot({ path: OUT + "/fullscreen.png" });
   await p.evaluate(() => q('#close').click()); await p.waitForTimeout(300);
   check("close returns to preview", await p.evaluate(() => !q('#dlg').open && !card._full));
+  // Setup guide (no tree yet): re-attaching the card must not throw, and a tree set up later appears without a reload
+  const tree = await p.evaluate(() => card.entry);
+  await p.evaluate(() => { card.s.entries = []; card._pick(); });
+  check("setup guide shown", await p.evaluate(() => card._onboarded === true && card.shadowRoot.querySelectorAll("ol.steps").length === 1));
+  await p.evaluate(() => { const c = document.querySelector("pine-card"); const n = c.parentNode, x = c.nextSibling; c.remove(); n.insertBefore(c, x); });
+  await p.waitForTimeout(400);
+  check("setup guide: re-attached without errors", errs.length === 0, errs.join(" | ")); errs.length = 0;
+  await p.evaluate(() => card._recheck());
+  await p.waitForTimeout(400);
+  check("setup guide: tree set up later appears without reload", await p.evaluate(() => card._onboarded === false && card.layout.pts.length === 400 && !!q("#apply")));
+  await p.evaluate(tree2 => { card.s.entries = [tree2]; }, tree);
   const own = errs.filter(e => !/favicon/.test(e));
   check("no JS errors/warnings", own.length === 0, own.join(" | "));
   console.log(`\n${ok} ok, ${bad} failed`); await b.close(); process.exit(bad ? 1 : 0);

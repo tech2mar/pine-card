@@ -20,7 +20,7 @@ export const I18N = {
   en: {
     title: "Pine Card", select: "Select", paint: "Paint", all: "All", none: "None", invert: "Invert",
     tool: "Tool", brush: "Brush", through: "through the tree", rotate: "Rotate", color: "Color", effect: "Effect", speed: "Speed",
-    whole: "Whole tree", apply: "Send to tree", lookname: "Name for this look", save: "Save",
+    whole: "Whole tree", apply: "Send to tree", lookname: "Name for this look", save: "Save", undo: "Undo",
     fx_none: "Calm", fx_breathe: "Breathe", fx_twinkle: "Twinkle", fx_flicker: "Flicker",
     move: "Movement", g_none: "Still", g_up: "Up", g_down: "Down", g_spin: "Spin", g_slide: "Slide", g_rise: "Rise",
     selected: "{n} LEDs selected", layout_real: "measured layout", layout_spiral: "spiral approximation",
@@ -43,7 +43,7 @@ export const I18N = {
   de: {
     title: "Pine Card", select: "Wählen", paint: "Malen", all: "Alle", none: "Keine", invert: "Umkehren",
     tool: "Werkzeug", brush: "Pinsel", through: "durch den Baum", rotate: "Drehen", color: "Farbe", effect: "Effekt", speed: "Tempo",
-    whole: "Ganzer Baum", apply: "Auf den Baum", lookname: "Name für diesen Look", save: "Speichern",
+    whole: "Ganzer Baum", apply: "Auf den Baum", lookname: "Name für diesen Look", save: "Speichern", undo: "Rückgängig",
     fx_none: "Ruhig", fx_breathe: "Atmen", fx_twinkle: "Funkeln", fx_flicker: "Flackern",
     move: "Bewegung", g_none: "Still", g_up: "Hoch", g_down: "Runter", g_spin: "Drehen", g_slide: "Schieben", g_rise: "Steigen",
     selected: "{n} LEDs gewählt", layout_real: "eingemessenes Layout", layout_spiral: "Spiral-Näherung",

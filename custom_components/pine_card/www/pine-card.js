@@ -140,9 +140,15 @@ class PineCard extends HTMLElement {
   disconnectedCallback() { this._close(); this._stop = true; document.removeEventListener("visibilitychange", this._onVis); if (this._ro) this._ro.disconnect(); if (this._io) this._io.disconnect(); }
   connectedCallback() {
     this._stop = false;
-    this._onVis = this._onVis || (() => { if (!document.hidden && this._hiddenNow && !this.config.offline_entity) this._recheck(); });
+    this._onVis = this._onVis || (() => { if (!document.hidden && (this._onboarded || (this._hiddenNow && !this.config.offline_entity))) this._recheck(); });
     document.addEventListener("visibilitychange", this._onVis);
-    if (this._built) { if (!this._hiddenNow) this._loop(); if (this._ro) this._ro.observe(this.shadowRoot.querySelector(".cvwrap")); if (this._io) this._io.observe(this.cv); }
+    if (this._built) {
+      if (!this._hiddenNow) this._loop();
+      // After the setup guide there is no tree area yet: observe it again once the card is built.
+      const wrap = this.shadowRoot && this.shadowRoot.querySelector(".cvwrap");
+      if (wrap && this._ro) this._ro.observe(wrap);
+      if (this._io) this._io.observe(this.cv);
+    }
   }
 
   // Seasonal tree (opt-in, hide_when_offline: true): the card disappears while the tree is not there.
@@ -170,7 +176,7 @@ class PineCard extends HTMLElement {
       const was = this.s.entries.map(e => !!e.error).join();
       this.s.entries = r.entries;
       if (id) this.s.idx = Math.max(0, r.entries.findIndex(e => e.entry_id === id));
-      if (this.s.entries.map(e => !!e.error).join() !== was) this._pick();
+      if (this._onboarded || this.s.entries.map(e => !!e.error).join() !== was) this._pick();
       else this._applyVisibility();
     } catch (e) { /* stay as is */ }
   }
@@ -188,6 +194,7 @@ class PineCard extends HTMLElement {
   _pick() {
     const e = this.entry;
     if (!e) { this._onboarding(); return; }
+    if (this._onboarded) { this._onboarded = false; this._w = 0; this._build(); }   // a tree was set up since: show the editor again without a reload
     if (e.error) this._say(e.error, true); else if (e.multi === false) this._say(this.t("legacy"));
     this.layout = buildLayout(e);
     this.look = newLook(e.leds || this.layout.pts.length, this.s.color);
@@ -227,6 +234,7 @@ class PineCard extends HTMLElement {
     return this.t("tree_app");
   }
   _onboarding() {
+    this._onboarded = true;      // the card shows the setup guide; _pick() builds the editor again once a tree exists
     this.style.setProperty("--fc", "255,170,60"); this.style.setProperty("--fc-text", "#1a1a1a");
     this.shadowRoot.innerHTML = `<style>${CSS}
       .steps { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:6px; counter-reset:s; }
@@ -267,7 +275,7 @@ class PineCard extends HTMLElement {
       <div class="row2"><div class="feature slider" id="spf"><div class="fill"></div><span class="lbl">${ic("mdi:speedometer", "⏱")}${this.t("speed")}</span><input type="range" id="sp" min="1" max="4" value="1" aria-label="${this.t("speed")}"></div>
         <div class="feature slider" id="brushf"><div class="fill"></div><span class="lbl">${ic("mdi:brush-variant", "🖌")}${this.t("brush")}</span><input type="range" id="brush" min="2" max="30" value="9" aria-label="${this.t("brush")}"></div></div>
       <div class="actions"><button class="main" id="apply">${ic("mdi:pine-tree", "✨")}<span>${this.t("apply")}</span></button>
-        <button class="ibtn" id="fill" title="${this.t("fill")}">${ic("mdi:format-color-fill", "🪣")}</button><button class="ibtn" id="undo" title="Undo">${ic("mdi:undo", "↩︎")}</button></div>
+        <button class="ibtn" id="fill" title="${this.t("fill")}">${ic("mdi:format-color-fill", "🪣")}</button><button class="ibtn" id="undo" title="${this.t("undo")}">${ic("mdi:undo", "↩︎")}</button></div>
       <div class="status"></div>
       <details id="d_pre"><summary>${ic("mdi:shape-outline", "🎨")}<span>${this.t("presets")}</span></summary>
         <div id="pre_pics" style="display:none"><div class="hint">${this.t("pre_pictures")}</div><div class="pregrid" id="pregrid_pics" style="margin-top:6px"></div></div>
@@ -380,7 +388,8 @@ class PineCard extends HTMLElement {
   }
 
   _size() {
-    const w = this.shadowRoot.querySelector(".cvwrap").clientWidth; if (!w || w === this._w) return;
+    const wrap = this.shadowRoot && this.shadowRoot.querySelector(".cvwrap"); if (!wrap) return;
+    const w = wrap.clientWidth; if (!w || w === this._w) return;
     this._w = w;
     const scr = Math.max(window.screen?.height || 0, 500);
     const prev = !this.config.inline && !this._full;
@@ -469,7 +478,7 @@ class PineCard extends HTMLElement {
       this._mk = mk; const box = r.querySelector("#memlist"); box.innerHTML = "";
       (st.movies || []).slice(0, 8).forEach(m => {
         const d = document.createElement("div"); d.className = "look";
-        d.innerHTML = `<span>${esc(m.name)}</span><span class="hint" style="flex:none">${m.frames}</span>` + (m.pine ? `<button data-del="${m.id}" title="${this.t("del_tip")}">${ic("mdi:delete-outline", "✕")}</button>` : `<span class="hint" style="flex:none;width:34px;text-align:center" title="${this.t("mem_other")}">${ic("mdi:lock-outline", "🔒")}</span>`);
+        d.innerHTML = `<span>${esc(m.name)}</span><span class="hint" style="flex:none">${esc(m.frames)}</span>` + (m.pine ? `<button data-del="${esc(m.id)}" title="${this.t("del_tip")}">${ic("mdi:delete-outline", "✕")}</button>` : `<span class="hint" style="flex:none;width:34px;text-align:center" title="${this.t("mem_other")}">${ic("mdi:lock-outline", "🔒")}</span>`);
         d.onclick = async ev => {
           const id = ev.target.closest("[data-del]")?.dataset.del; if (!id || !confirm(this.t("mem_del_q", { n: m.name }))) return;
           try { await this._hass.callWS({ type: "pine_card/movie_delete", entry_id: e.entry_id, movie_id: +id }); await this._refresh(); } catch (err) { this._say(err.message || String(err), true); }
@@ -660,4 +669,4 @@ PineCard.getConfigElement = () => document.createElement("pine-card-editor");
 PineCard.getStubConfig = () => ({});
 customElements.define("pine-card", PineCard);
 window.customCards = window.customCards || [];
-window.customCards.push({ type: "pine-card", name: "Pine Card", description: "Jede LED des Baums einzeln gestalten" });
+window.customCards.push({ type: "pine-card", name: "Pine Card", description: "Design every LED of the tree" });
