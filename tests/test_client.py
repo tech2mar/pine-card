@@ -65,6 +65,51 @@ async def run(port):
         await c._raw("POST", "/__fill", json={"n": 54, "frames": 0})
         await c.upload_movie("Pine Other", bytes([1, 2, 3] * 400 * 2), 400, 2, 1.0)
         assert len((await c.movies())["movies"]) == 56
+        # layout and firmware come from the client's cache on the second call
+        def log_count(path):
+            st = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/xled/v1/__state", data=b"{}", headers={"X-Auth-Token": c._token})))
+            return sum(1 for _, p in st["log"] if p == path)
+        f0, l0 = log_count("/fw/version"), log_count("/led/layout/full")
+        assert (await c.firmware()) == "2.8.18"
+        await c.layout()
+        await c.firmware(); await c.layout()
+        assert log_count("/fw/version") == f0 + 1 and log_count("/led/layout/full") == l0, "second layout call must use the cache"
+        c._layout = (c._layout[0] - 400, c._layout[1])   # expired cache -> fetched again
+        await c.layout()
+        assert log_count("/led/layout/full") == l0 + 1
+        # five parallel calls with an empty token must log in exactly once
+        fresh = client.TwinklyClient(f"127.0.0.1:{port}", s)
+        await fresh.gestalt()
+        def logins(token):
+            st = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/xled/v1/__state", data=b"{}", headers={"X-Auth-Token": token})))
+            return sum(1 for method, p in st["log"] if method == "POST" and p == "/login")
+        before = logins(c._token)
+        await asyncio.gather(*(fresh.movies() for _ in range(5)))
+        assert logins(fresh._token) == before + 1, "parallel calls must share one login"
+        # a device that answers HTML instead of JSON -> TwinklyError, not an unhandled JSON error
+        fake_set({"bad_json": True})
+        try:
+            await fresh.gestalt(); raise SystemExit("HTML answer should have failed")
+        except client.TwinklyError: pass
+        fake_set({"bad_json": False})
+        # /movies/new without a usable id -> clear error instead of play_movie(None)
+        fake_set({"movies": [], "max_movies": 60, "no_id": True}); await fresh.gestalt()
+        try:
+            await fresh.upload_movie("Pine NoId", bytes([1, 2, 3] * 400 * 2), 400, 2, 1.0)
+            raise SystemExit("missing movie id should have failed")
+        except client.TwinklyError as err: assert "id" in str(err)
+        fake_set({"no_id": False})
+        # #20: a foreign login during parallel reads must not break them (real tree answers 401 as plain text)
+        fake_set({"jitter": 0.03})
+        other = client.TwinklyClient(f"127.0.0.1:{port}", s)
+        await other.gestalt()
+        def foreign_login():
+            urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/xled/v1/login", data=json.dumps({"challenge": "fremd"}).encode()))
+        for _ in range(10):
+            stranger = asyncio.create_task(asyncio.to_thread(foreign_login))
+            await asyncio.gather(*(other.movies() for _ in range(7)))
+            await stranger
+        fake_set({"jitter": 0})
 
 
 def _run_all():

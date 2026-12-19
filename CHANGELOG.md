@@ -2,6 +2,23 @@
 
 All notable changes to Pine Card. Newest first.
 
+## 0.4.4 – a foreign login no longer breaks the card
+
+- Fixed a race from 0.4.3: when someone else logs in to the tree (a second Home Assistant, the Twinkly app, a test script) while the card reads it in parallel, the card could show a JSON error and no current state. A request now only discards the token it actually used, a 401 is answered with a clear message instead of being read as JSON, and a request is retried up to three times; the login itself starts once more if it is interrupted between login and verify.
+- The fake tree now answers 401 with plain text like a real one and can delay answers randomly (`jitter`), so the race is reproducible in tests: 7 parallel reads with a foreign login, 10 rounds.
+
+**Why:** found on the test Home Assistant with a real tree on 20 December 2026.
+
+## 0.4.3 – less work per frame and per card load
+
+- The card no longer recalculates the LED positions and their depth order on every frame. Measured in the browser harness with 400 LEDs: about 0.29 ms instead of 0.37 ms per frame, roughly a fifth less work; the remaining time is colour calculation.
+- Loading the card asks the tree for its LED layout and firmware only once instead of on every refresh (the layout is cached for five minutes), and the remaining reads run in parallel.
+- Parallel requests share one login to the tree instead of each replacing the other's token.
+- A device that answers without JSON, and a movie whose id the tree does not report, give a clear error instead of a traceback.
+- RGBW devices are refused during setup with a message in English and German.
+
+**Why:** a third audit on 19/20 December 2026 looked at performance and at the gaps left after 0.4.2.
+
 ## 0.4.2 – saving looks works again, safer uploads
 
 - Saving a look from the card works again. Since 0.3.0 the integration rejected every save with "wrong number of LEDs".

@@ -20,6 +20,7 @@
     "error": {
       "cannot_connect": "Das Gerät antwortet nicht.",
       "wled_not_yet": "Das ist ein WLED-Gerät. WLED wird noch nicht unterstützt (geplant).",
+      "rgbw_not_yet": "Dieses Gerät hat RGBW-LEDs. Unterstützt werden bisher nur RGB-Geräte.",
       "nothing_chosen": "Hake mindestens ein Gerät an oder trage eine Adresse ein.",
       "invalid_host": "Das sieht nicht nach einer IP-Adresse oder einem Hostnamen aus."
     },

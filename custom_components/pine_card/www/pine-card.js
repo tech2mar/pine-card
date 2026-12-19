@@ -624,17 +624,25 @@ class PineCard extends HTMLElement {
       for (let b = 1; b < this.s.seg; b++) { const y = H * 0.95 - (b / this.s.seg) * H * 0.9; ctx.beginPath(); ctx.moveTo(W * 0.03, y); ctx.lineTo(W * 0.97, y); ctx.stroke(); }
       ctx.setLineDash([]);
     }
-    const pts = this.layout.pts, hasZ = this.layout.hasZ, rot = this.s.rot, order = [];
-    for (let i = 0; i < pts.length; i++) { const p = project(pts[i], rot, hasZ); order.push([i, p]); }
-    order.sort((a, b) => a[1].depth - b[1].depth);
-    const base = Math.max(2.2 * dpr, W / 120);
+    const pts = this.layout.pts, hasZ = this.layout.hasZ, rot = this.s.rot;
+    // Projection, depth order, radius and alpha only change with rotation, size or layout – never with the colours.
+    const key = `${rot}|${W}|${H}`;
+    if (this._drawKey !== key || this._drawPts !== pts) {
+      const base = Math.max(2.2 * dpr, W / 120), order = [];
+      for (let i = 0; i < pts.length; i++) { const p = project(pts[i], rot, hasZ); order.push([i, p]); }
+      order.sort((a, b) => a[1].depth - b[1].depth);
+      this._drawCache = order.map(([i, p]) => {
+        const depthK = hasZ ? 0.55 + 0.45 * (p.depth * 0.5 + 0.5) : 1;
+        return { i, x: W / 2 + p.sx * kx, y: H * 0.95 - p.sy * H * 0.9, rad: base * depthK,
+                 a: hasZ ? (p.depth < -0.05 ? 0.38 : 0.95) : 0.95 };
+      });
+      this._drawKey = key; this._drawPts = pts;
+    }
     ctx.globalCompositeOperation = "lighter";
-    for (const [i, p] of order) {
-      const c = ledRGB(this.look, pts, i, k, N), depthK = hasZ ? 0.55 + 0.45 * (p.depth * 0.5 + 0.5) : 1;
-      const x = W / 2 + p.sx * kx, y = H * 0.95 - p.sy * H * 0.9, rad = base * depthK;
-      const a = hasZ ? (p.depth < -0.05 ? 0.38 : 0.95) : 0.95;
-      ctx.fillStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${0.20 * a})`; ctx.beginPath(); ctx.arc(x, y, rad * 2.6, 0, 6.2832); ctx.fill();
-      ctx.fillStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`; ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.2832); ctx.fill();
+    for (const d of this._drawCache) {
+      const c = ledRGB(this.look, pts, d.i, k, N);
+      ctx.fillStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${0.20 * d.a})`; ctx.beginPath(); ctx.arc(d.x, d.y, d.rad * 2.6, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${d.a})`; ctx.beginPath(); ctx.arc(d.x, d.y, d.rad, 0, 6.2832); ctx.fill();
     }
     ctx.globalCompositeOperation = "source-over";
   }

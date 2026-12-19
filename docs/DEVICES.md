@@ -8,7 +8,7 @@ Pine Card uses the **local HTTP API** that Twinkly devices expose on your networ
 | Other Twinkly devices that report `max_movies` in `/xled/v1/gestalt` (newer generation) | 🟡 **Expected to work** | Same API as the tested one; not tested on real hardware by the author |
 | Older devices without `max_movies` | 🧪 **Experimental** | One animation only (`/led/movie/*`). Saved looks are kept in Home Assistant and re-sent when you press ▶. Not tested on real hardware – please report results |
 | Walls, curtains, squares, straight strings | 🟡 **Supported as a shape** | Choose *Wall / curtain* (grid, LEDs per row, zig-zag) or *Line* in the integration options. A layout measured in the Twinkly app is used automatically and drawn flat |
-| RGBW devices (4 bytes per LED) | ❌ Not yet | Detected value `led_profile` other than `RGB` – planned |
+| RGBW devices (4 bytes per LED) | ❌ Not yet | Setup refuses with a clear message when `led_profile` is not `RGB` – planned |
 | WLED | ❌ Not yet | See [WLED.md](WLED.md) |
 
 ## How the model is detected

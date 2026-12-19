@@ -134,6 +134,26 @@ async def test_info(setup):
     assert e["leds"] == N and len(e["layout"]["coordinates"]) == N and e["looks"] == [] and e["turns"] == 9 and e["bottom_first"] is True
 
 
+async def test_info_fetches_the_tree_in_parallel(setup):
+    entry, ws, fake = setup
+    state = {"active": 0, "max": 0}
+    for name in ("firmware", "movies", "current", "layout"):
+        original = getattr(fake, name)
+
+        async def wrapped(_orig=original):
+            state["active"] += 1
+            state["max"] = max(state["max"], state["active"])
+            try:
+                await asyncio.sleep(0.02)
+                return await _orig()
+            finally:
+                state["active"] -= 1
+
+        setattr(fake, name, wrapped)
+    r = await call(ws, "info")
+    assert r["success"] and state["max"] >= 2, state
+
+
 async def test_info_reports_what_is_on_the_tree(setup):
     entry, ws, fake = setup
     e = (await call(ws, "info"))["result"]["entries"][0]
@@ -339,6 +359,16 @@ async def test_play_look_service_reports_a_clear_error(setup, hass):
         await hass.services.async_call(DOMAIN, "play_look", {"entry_id": entry.entry_id, "look_id": "x"}, blocking=True)
     fields = (await async_get_all_descriptions(hass))[DOMAIN]["play_look"]["fields"]
     assert fields["entry_id"]["selector"] == {"config_entry": {"integration": "pine_card"}}
+
+
+async def test_config_flow_rgbw_gets_clear_message(hass):
+    class RGBW(FakeClient):
+        async def gestalt(self):
+            return {**await super().gestalt(), "led_profile": "RGBW"}
+    with patch("custom_components.pine_card.config_flow.TwinklyClient", RGBW), patch("custom_components.pine_card.config_flow.async_scan", return_value={}):
+        r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        r = await hass.config_entries.flow.async_configure(r["flow_id"], {"host": "5.5.5.5"})
+        assert r["errors"] == {"base": "rgbw_not_yet"}
 
 
 async def test_config_flow_wled_gets_clear_message(hass):

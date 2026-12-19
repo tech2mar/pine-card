@@ -5,6 +5,7 @@ import asyncio
 import base64
 import ipaddress
 import os
+import time
 import uuid
 from typing import Any
 
@@ -27,37 +28,60 @@ class TwinklyClient:
         self._origin = f"http://{url_host}"
         self._base = f"{self._origin}/xled/v1"
         self.lock = asyncio.Lock()
+        self._login_lock = asyncio.Lock()
         self.multi: bool | None = None   # True: device stores several movies (/movies); False: only one (older models)
         self.info: dict = {}
+        self._fw: str | None = None
+        self._layout: tuple[float, dict] | None = None
 
     async def _raw(self, method: str, path: str, *, json: Any = None, data: bytes | None = None,
-                   auth: bool = True, _retry: bool = True) -> Any:
+                   auth: bool = True, _attempts: int = 3) -> Any:
         headers = {}
+        token = None
         if auth:
             if not self._token:
-                await self.login()
-            headers["X-Auth-Token"] = self._token or ""
+                async with self._login_lock:   # parallel reads must not each replace the tree's token
+                    if not self._token:
+                        await self.login()
+            token = self._token
+            headers["X-Auth-Token"] = token or ""
         if data is not None:
             headers["Content-Type"] = "application/octet-stream"
         try:
             async with self._s.request(method, self._base + path, json=json, data=data, headers=headers,
                                        # uploads carry a lot of data; the other requests are tiny reads of a local device
                                        timeout=aiohttp.ClientTimeout(total=60 if data is not None else 10)) as r:
-                if r.status == 401 and auth and _retry:
-                    self._token = None
-                    return await self._raw(method, path, json=json, data=data, auth=auth, _retry=False)
+                if r.status == 401 and auth and _attempts > 1:
+                    # a parallel request may have logged in again meanwhile: only discard the token this request used
+                    if self._token == token:
+                        self._token = None
+                    return await self._raw(method, path, json=json, data=data, auth=auth, _attempts=_attempts - 1)
+                if r.status == 401:
+                    # a real tree answers with plain text ("Invalid Token"), not JSON
+                    raise TwinklyError(f"{self.host}: the tree rejected the login (401 Invalid Token) – please try again")
                 body = await r.json(content_type=None)
-        except (aiohttp.ClientError, TimeoutError) as err:
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:   # includes a non-JSON answer from a device that is not a tree
             raise TwinklyError(f"{self.host}: {err}") from err
         if isinstance(body, dict) and body.get("code", 1000) != 1000:
             raise TwinklyError(f"{path}: Code {body.get('code')}")
         return body
 
     async def login(self) -> None:
-        ch = base64.b64encode(os.urandom(32)).decode()
-        r = await self._raw("POST", "/login", json={"challenge": ch}, auth=False)
-        self._token = r["authentication_token"]
-        await self._raw("POST", "/verify", json={"challenge-response": r["challenge-response"]}, auth=True, _retry=False)
+        for attempt in range(2):
+            ch = base64.b64encode(os.urandom(32)).decode()
+            r = await self._raw("POST", "/login", json={"challenge": ch}, auth=False)
+            token = r.get("authentication_token")
+            if not token:
+                raise TwinklyError(f"{self.host}: login did not return a token")
+            self._token = token
+            try:
+                # no retry here: this login already runs inside the login lock
+                await self._raw("POST", "/verify", json={"challenge-response": r.get("challenge-response", "")}, auth=True, _attempts=1)
+                return
+            except TwinklyError:
+                if attempt:
+                    raise
+                # someone else logged in between /login and /verify: start the login once more
 
     async def gestalt(self) -> dict:
         info = await self._raw("GET", "/gestalt", auth=False)
@@ -75,17 +99,25 @@ class TwinklyClient:
             return False
 
     async def firmware(self) -> str | None:
+        if self._fw is not None:   # the firmware does not change while the card is open
+            return self._fw
         try:
-            return (await self._raw("GET", "/fw/version", auth=False)).get("version")
+            self._fw = (await self._raw("GET", "/fw/version", auth=False)).get("version")
         except TwinklyError:
             return None
+        return self._fw
 
     async def _ensure(self) -> None:
         if self.multi is None:
             await self.gestalt()
 
     async def layout(self) -> dict:
-        return await self._raw("GET", "/led/layout/full")
+        # The LED layout only changes when it is measured again in the Twinkly app; five minutes is fresh enough.
+        if self._layout and time.monotonic() - self._layout[0] < 300:
+            return self._layout[1]
+        lay = await self._raw("GET", "/led/layout/full")
+        self._layout = (time.monotonic(), lay)
+        return lay
 
     async def movies(self) -> dict:
         return await self._raw("GET", "/movies")
@@ -162,6 +194,8 @@ class TwinklyClient:
             for m in (await self.movies()).get("movies", []):
                 if m.get("unique_id") == uid:
                     movie_id = m["id"]
+        if movie_id is None:
+            raise TwinklyError("The tree did not report an id for the new movie – please try again")
         try:
             await self._raw("POST", "/movies/full", data=frames)
         except Exception:

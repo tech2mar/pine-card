@@ -1,6 +1,7 @@
 """Pine Card – design every LED of a Twinkly tree."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 import uuid
@@ -35,7 +36,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-VERSION = "0.4.2"
+VERSION = "0.4.4"
 FX_IDS = {"none", "breathe", "twinkle", "flicker"}
 GLOBAL_FX_IDS = {"none", "up", "down", "spin", "slide", "rise"}
 MAX_LEDS = 2000
@@ -202,10 +203,20 @@ async def ws_info(hass, connection, msg):
         info["storage"] = None
         try:
             client = _client(hass, e.entry_id)
+
+            async def current_or_none():
+                try:
+                    return await client.current()
+                except TwinklyError:
+                    return None
+
+            # independent reads of the tree run in parallel; layout and firmware come from the client's short cache
+            fw, listing, cur, lay = await asyncio.gather(
+                client.firmware(), client.movies() if client.multi else asyncio.sleep(0, result=None),
+                current_or_none(), client.layout())
             info["device"] = {"product": client.info.get("product_code"), "fw_family": client.info.get("fw_family"),
-                              "led_profile": client.info.get("led_profile"), "firmware": await client.firmware()}
+                              "led_profile": client.info.get("led_profile"), "firmware": fw}
             if client.multi:
-                listing = await client.movies()
                 movies = listing.get("movies", [])
                 info["storage"] = {"used": len(movies), "max": client.info.get("max_movies", 55),
                                    "free_frames": listing.get("available_frames"),
@@ -213,11 +224,7 @@ async def ws_info(hass, connection, msg):
                                    "movies": sorted(({"id": m.get("id"), "name": m.get("name", ""), "frames": m.get("frames_number", 0),
                                                       "pine": str(m.get("name", "")).startswith(MOVIE_PREFIX)} for m in movies),
                                                     key=lambda m: -(m["frames"] or 0))}
-            try:
-                info["current"] = await client.current()
-            except TwinklyError:
-                pass
-            lay = await client.layout()
+            info["current"] = cur
             info["layout"] = {"source": lay.get("source"), "synthesized": lay.get("synthesized", False),
                               "coordinates": lay.get("coordinates", [])}
         except TwinklyError as err:

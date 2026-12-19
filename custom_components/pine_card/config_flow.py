@@ -86,6 +86,9 @@ class PineCardFlow(config_entries.ConfigFlow, domain=DOMAIN):
         info, err = await self._probe(host)
         if err:
             return None, err
+        profile = info.get("led_profile")
+        if profile and profile != "RGB":
+            return None, "rgbw_not_yet"   # the movie format is RGB only; fail at setup, not at the first upload
         mac = _norm(info.get("mac")) or host
         existing = self._entry_for(mac)
         if existing:
